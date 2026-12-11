@@ -1,0 +1,122 @@
+@import url('https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,opsz,wght@0,6..12,200..1000;1,6..12,200..1000&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: 'Nunito Sans', sans-serif;
+    background-color: #F2F2F2;
+    color: #1E1E1E;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100dvh;
+  }
+
+  /* prevent body scroll when modal open */
+  body.overflow-hidden {
+    overflow: hidden;
+  }
+}
+
+@layer components {
+  .glass-card {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .bg-gradient-soft {
+    background: radial-gradient(circle at 0% 0%, #f0ecf9 0%, #f8fafc 100%);
+  }
+}
+
+@layer utilities {
+  /* custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #c7c4d8;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #777587;
+  }
+
+  /* safe area padding for mobile bottom nav */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  @keyframes float {
+    0%, 100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-8px);
+    }
+  }
+
+  .animate-float {
+    animation: float 4s ease-in-out infinite;
+  }
+
+  @keyframes cardSwap {
+    0% {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .animate-card-swap {
+    animation: cardSwap 0.4s ease-out;
+  }
+
+  /* Custom Typography Utility Styles */
+  .heading-bold {
+    font-size: 21px !important;
+    font-weight: 700 !important;
+  }
+  .subheading-semibold {
+    font-size: 17px !important;
+    font-weight: 600 !important;
+  }
+  .title-desc {
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+  .pill-normal {
+    font-size: 9px !important;
+    font-weight: 500 !important;
+  }
+  .attendance-pct-card {
+    font-size: 28px !important;
+    font-weight: 700 !important;
+  }
+
+  /* hide scrollbar utility */
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none !important;
+  }
+  .hide-scrollbar {
+    -ms-overflow-style: none !important;  /* IE and Edge */
+    scrollbar-width: none !important;  /* Firefox */
+  }
+}
+
