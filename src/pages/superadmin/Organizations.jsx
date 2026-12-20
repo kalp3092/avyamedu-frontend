@@ -51,6 +51,50 @@ export default function Organizations() {
   const [selected, setSelected] = useState(null)
   const [detail, setDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [showAdd, setShowAdd] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [showPass, setShowPass] = useState(false)
+  const [form, setForm] = useState({
+    name: '',
+    plan: 'standard',
+    owner_name: '',
+    admin_email: '',
+    contact_phone: '',
+    admin_password: '',
+    city: '',
+    state: '',
+    website_url: '',
+  })
+
+  const genPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%'
+    let out = ''
+    const arr = new Uint32Array(12)
+    crypto.getRandomValues(arr)
+    for (let i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length]
+    setForm((f) => ({ ...f, admin_password: out }))
+    setShowPass(true)
+  }
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    setCreateError('')
+    if (form.name.trim().length < 2) return setCreateError('Organisation name must be at least 2 characters.')
+    if (!form.admin_email.trim()) return setCreateError('Admin email is required.')
+    if (form.admin_password.length < 8) return setCreateError('Admin password must be at least 8 characters.')
+    setCreating(true)
+    try {
+      await api.post('/superadmin/organizations', form)
+      setShowAdd(false)
+      setForm({ name: '', plan: 'standard', owner_name: '', admin_email: '', contact_phone: '', admin_password: '', city: '', state: '', website_url: '' })
+      await load()
+    } catch (err) {
+      setCreateError(err.response?.data?.detail || err.response?.data?.error || 'Could not create organisation.')
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -91,9 +135,18 @@ export default function Organizations() {
   return (
     <DashboardLayout>
       <div className="space-y-stack-lg">
-        <div>
-          <h1 className="text-headline-lg font-semibold text-on-surface">Organisations</h1>
-          <p className="text-body-md text-on-surface-variant">Every organisation on the platform with its students, teachers, classes and admins.</p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-headline-lg font-semibold text-on-surface">Organisations</h1>
+            <p className="text-body-md text-on-surface-variant">Every organisation on the platform with its students, teachers, classes and admins.</p>
+          </div>
+          <button
+            onClick={() => { setCreateError(''); setShowAdd(true) }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary rounded-xl text-xs font-bold shadow-sm hover:opacity-95 transition-all cursor-pointer border-none shrink-0"
+          >
+            <Icon name="add_business" className="text-base" />
+            <span>Add Organisation</span>
+          </button>
         </div>
 
         <div className="relative w-full md:w-80">
@@ -149,6 +202,143 @@ export default function Organizations() {
           </div>
         )}
       </div>
+
+      {showAdd && (
+        <div className="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4" onClick={() => !creating && setShowAdd(false)}>
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-surface-container-lowest rounded-[24px] p-6 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-black text-on-surface">Add Organisation</h2>
+                <p className="text-[11px] font-semibold text-on-surface-variant">Creates an active organisation and its initial admin account.</p>
+              </div>
+              <button onClick={() => !creating && setShowAdd(false)} className="text-outline hover:text-on-surface"><Icon name="close" /></button>
+            </div>
+
+            {createError && <div className="p-3 bg-error-container text-error text-xs font-semibold rounded-xl">{createError}</div>}
+
+            <form onSubmit={handleCreate} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Organisation Name *</label>
+                  <input
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. Avyam Public School"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Admin Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={form.admin_email}
+                    onChange={(e) => setForm({ ...form, admin_email: e.target.value })}
+                    placeholder="admin@school.com"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Owner / Admin Name</label>
+                  <input
+                    value={form.owner_name}
+                    onChange={(e) => setForm({ ...form, owner_name: e.target.value })}
+                    placeholder="Full name"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Phone</label>
+                  <input
+                    value={form.contact_phone}
+                    onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
+                    placeholder="10-digit mobile"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Plan</label>
+                  <select
+                    value={form.plan}
+                    onChange={(e) => setForm({ ...form, plan: e.target.value })}
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    <option value="standard">Standard</option>
+                    <option value="free">Free</option>
+                    <option value="enterprise">Enterprise</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-bold text-on-surface-variant">Admin Password * (min 8 chars)</label>
+                    <button type="button" onClick={genPassword} className="text-[11px] font-bold text-primary hover:underline">Generate strong password</button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={form.admin_password}
+                      onChange={(e) => setForm({ ...form, admin_password: e.target.value })}
+                      placeholder="Set initial admin password"
+                      className="w-full pl-3 pr-10 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                    />
+                    <button type="button" onClick={() => setShowPass((s) => !s)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface">
+                      <Icon name={showPass ? 'visibility_off' : 'visibility'} className="text-base" />
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">City</label>
+                  <input
+                    value={form.city}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                    placeholder="City"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">State</label>
+                  <input
+                    value={form.state}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                    placeholder="State"
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-on-surface-variant mb-1">Website URL</label>
+                  <input
+                    value={form.website_url}
+                    onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+                    placeholder="https://..."
+                    className="w-full px-3 py-2 bg-surface-container-low border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={creating}
+                  onClick={() => setShowAdd(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-on-surface-variant bg-surface-container-low hover:bg-surface-container cursor-pointer border-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-5 py-2 rounded-xl text-xs font-bold text-on-primary bg-primary shadow-sm hover:opacity-95 disabled:opacity-60 cursor-pointer border-none"
+                >
+                  {creating ? 'Creating...' : 'Create Organisation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {selected && (
         <div className="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4" onClick={() => setSelected(null)}>
