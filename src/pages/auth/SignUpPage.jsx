@@ -50,7 +50,7 @@ export default function SignUpPage() {
       setDone(data)
     } catch (err) {
       const d = err.response?.data
-      setError(d?.error || d?.detail || 'Could not submit your application. Please try again.')
+      setError(d?.error || d?.detail || d?.message || (err.response ? `Request failed (${err.response.status})` : `Network error: ${err.message || 'could not reach server.'}`))
     } finally {
       setLoading(false)
     }
