@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
@@ -13,6 +14,12 @@ import SystemHealthRadar from '../../components/charts/SystemHealthRadar'
 export default function AdminDashboard() {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const { refreshUser } = useAuth() || {}
+
+  useEffect(() => {
+    refreshUser?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -320,11 +327,11 @@ export default function AdminDashboard() {
                     <div className="flex-1 min-h-[200px]">
                       <SystemHealthRadar 
                         metrics={{
-                          adoption: 78,
-                          attendance: parseFloat(attendanceRate) || 0,
-                          performance: parseFloat(avgResults) || 0,
-                          engagement: 72,
-                          retention: 85
+                          adoption: Number(analyticsData?.system_health?.adoption) || 0,
+                          attendance: Number(analyticsData?.system_health?.attendance ?? attendanceRate) || 0,
+                          performance: Number(analyticsData?.system_health?.performance ?? avgResults) || 0,
+                          engagement: Number(analyticsData?.system_health?.engagement) || 0,
+                          retention: Number(analyticsData?.system_health?.retention) || 0
                         }}
                         size={280}
                         showLegend={true}

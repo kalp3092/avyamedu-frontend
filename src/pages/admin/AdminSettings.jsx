@@ -10,7 +10,7 @@ import defaultLogo from '../../assets/logo.png'
 
 export default function AdminSettings() {
   const navigate = useNavigate()
-  const { user, logout, refreshUser } = useAuth()
+  const { user, logout, refreshUser, switchAccount, addAccount, updateUser } = useAuth()
 
   // activeView: 'menu' | 'org-branding' | 'my-profile' | 'teachers' | 'students' | 'switch-profile'
   const [activeView, setActiveView] = useState('menu')
@@ -140,7 +140,10 @@ export default function AdminSettings() {
     setMessage('')
     try {
       await api.delete('/organizations/me/logo')
-      await refreshUser()
+      const refreshed = await refreshUser()
+      if (!refreshed && user && updateUser) {
+        updateUser({ ...user, org_logo_url: null })
+      }
       setMessage('Organization logo removed successfully!')
     } catch (err) {
       console.error(err)
@@ -160,8 +163,11 @@ export default function AdminSettings() {
     setSavingOrgName(true)
     setMessage('')
     try {
-      await api.patch('/organizations/me/branding', { name: trimmed })
-      await refreshUser()
+      const res = await api.patch('/organizations/me/branding', { name: trimmed })
+      const refreshed = await refreshUser()
+      if (!refreshed && user && updateUser) {
+        updateUser({ ...user, org_name: res?.data?.name ?? trimmed })
+      }
       setMessage('Organization name updated successfully!')
     } catch (err) {
       console.error(err)
@@ -192,11 +198,13 @@ export default function AdminSettings() {
         email,
         phone
       }
-      localStorage.setItem('user', JSON.stringify(updatedUser))
+      if (updateUser) {
+        updateUser(updatedUser)
+      } else {
+        localStorage.setItem('user', JSON.stringify(updatedUser))
+      }
       setMessage('Profile updated successfully!')
       setPassword('')
-      
-      setTimeout(() => window.location.reload(), 1000)
     } catch (err) {
       console.error(err)
       setMessage(err.response?.data?.detail || 'Failed to save settings.')
@@ -270,6 +278,14 @@ export default function AdminSettings() {
 
   const handleSwitchProfile = async (targetUserId) => {
     try {
+      if (switchAccount) {
+        const switched = switchAccount(targetUserId)
+        if (switched?.role) {
+          navigate(`/${switched.role}/dashboard`, { replace: true })
+        }
+        return
+      }
+
       const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
       const match = saved.find(r => r.user_id === targetUserId)
       if (!match) return
@@ -284,27 +300,44 @@ export default function AdminSettings() {
         last_name: user.last_name,
         full_name: user.full_name,
         avatar: user.avatar,
+        org_id: user.org_id ?? null,
+        org_name: user.org_name ?? null,
+        org_logo_url: user.org_logo_url ?? null,
+        preferred_language: user.preferred_language || 'en',
         access_token: localStorage.getItem('access_token'),
         refresh_token: localStorage.getItem('refresh_token'),
+        user_data: user,
       }
       current.push(currentSavedUser)
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
       localStorage.setItem('access_token', match.access_token)
       localStorage.setItem('refresh_token', match.refresh_token)
-      localStorage.setItem('user', JSON.stringify(match.user_data || {
-        id: match.user_id,
-        email: match.email,
-        phone: match.phone,
-        role: match.role,
-        first_name: match.first_name,
-        last_name: match.last_name,
-        full_name: match.full_name,
-        avatar: match.avatar,
-      }))
+      const nextUser = match.user_data && typeof match.user_data === 'object'
+        ? {
+            ...match.user_data,
+            org_id: match.user_data.org_id ?? match.org_id ?? null,
+            org_name: match.user_data.org_name ?? match.org_name ?? null,
+            org_logo_url: match.user_data.org_logo_url ?? match.org_logo_url ?? null,
+            preferred_language: match.user_data.preferred_language ?? match.preferred_language ?? 'en',
+          }
+        : {
+            id: match.user_id,
+            email: match.email,
+            phone: match.phone,
+            role: match.role,
+            first_name: match.first_name,
+            last_name: match.last_name,
+            full_name: match.full_name,
+            avatar: match.avatar,
+            org_id: match.org_id ?? null,
+            org_name: match.org_name ?? null,
+            org_logo_url: match.org_logo_url ?? null,
+            preferred_language: match.preferred_language ?? 'en',
+          }
+      localStorage.setItem('user', JSON.stringify(nextUser))
 
       navigate(`/${match.role}/dashboard`, { replace: true })
-      window.location.reload()
     } catch (err) {
       console.error('Failed to switch profile:', err)
     }
@@ -312,6 +345,12 @@ export default function AdminSettings() {
 
   const handleAddNewAccount = () => {
     try {
+      if (addAccount) {
+        addAccount()
+        navigate('/login')
+        return
+      }
+
       const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
       const current = saved.filter(r => r.user_id !== user.id)
       current.push({
@@ -323,8 +362,13 @@ export default function AdminSettings() {
         last_name: user.last_name,
         full_name: user.full_name,
         avatar: user.avatar,
+        org_id: user.org_id ?? null,
+        org_name: user.org_name ?? null,
+        org_logo_url: user.org_logo_url ?? null,
+        preferred_language: user.preferred_language || 'en',
         access_token: localStorage.getItem('access_token'),
         refresh_token: localStorage.getItem('refresh_token'),
+        user_data: user,
       })
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
@@ -333,7 +377,6 @@ export default function AdminSettings() {
       localStorage.removeItem('user')
 
       navigate('/login')
-      window.location.reload()
     } catch (err) {
       console.error(err)
     }

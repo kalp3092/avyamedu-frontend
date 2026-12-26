@@ -13,7 +13,7 @@ import DeleteAccountSection from '../../components/common/DeleteAccountSection'
 export default function SettingsPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout } = useAuth()
+  const { user, logout, switchAccount, addAccount, updateUser } = useAuth()
   const { i18n } = useTranslation()
   const isGu = (i18n.language || user?.preferred_language) === 'gu'
 
@@ -101,6 +101,14 @@ export default function SettingsPage() {
 
   const handleSwitchProfile = async (targetUserId) => {
     try {
+      if (switchAccount) {
+        const switched = switchAccount(targetUserId)
+        if (switched?.role) {
+          navigate(`/${switched.role}/dashboard`, { replace: true })
+        }
+        return
+      }
+
       const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
       const match = saved.find(r => r.user_id === targetUserId)
       if (!match) return
@@ -114,36 +122,53 @@ export default function SettingsPage() {
         last_name: user.last_name,
         full_name: user.full_name,
         avatar: user.avatar,
+        org_id: user.org_id ?? null,
+        org_name: user.org_name ?? null,
+        org_logo_url: user.org_logo_url ?? null,
+        preferred_language: user.preferred_language || 'en',
         access_token: localStorage.getItem('access_token'),
         refresh_token: localStorage.getItem('refresh_token'),
         teacher_id: user.teacher_id,
         student_id: user.student_id,
         grade: user.grade,
-        section: user.section
+        section: user.section,
+        user_data: user
       }
       current.push(currentSavedUser)
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
-      // Swap active session details
+      // Swap active session details while preserving full user metadata
       localStorage.setItem('access_token', match.access_token)
       localStorage.setItem('refresh_token', match.refresh_token)
-      localStorage.setItem('user', JSON.stringify({
-        id: match.user_id,
-        email: match.email,
-        phone: match.phone,
-        role: match.role,
-        first_name: match.first_name,
-        last_name: match.last_name,
-        full_name: match.full_name,
-        avatar: match.avatar,
-        teacher_id: match.teacher_id,
-        student_id: match.student_id,
-        grade: match.grade,
-        section: match.section
-      }))
+      const nextUser = match.user_data && typeof match.user_data === 'object'
+        ? {
+            ...match.user_data,
+            org_id: match.user_data.org_id ?? match.org_id ?? null,
+            org_name: match.user_data.org_name ?? match.org_name ?? null,
+            org_logo_url: match.user_data.org_logo_url ?? match.org_logo_url ?? null,
+            preferred_language: match.user_data.preferred_language ?? match.preferred_language ?? 'en',
+          }
+        : {
+            id: match.user_id,
+            email: match.email,
+            phone: match.phone,
+            role: match.role,
+            first_name: match.first_name,
+            last_name: match.last_name,
+            full_name: match.full_name,
+            avatar: match.avatar,
+            org_id: match.org_id ?? null,
+            org_name: match.org_name ?? null,
+            org_logo_url: match.org_logo_url ?? null,
+            preferred_language: match.preferred_language ?? 'en',
+            teacher_id: match.teacher_id,
+            student_id: match.student_id,
+            grade: match.grade,
+            section: match.section
+          }
+      localStorage.setItem('user', JSON.stringify(nextUser))
 
       navigate(`/${match.role}/dashboard`, { replace: true })
-      window.location.reload()
     } catch (err) {
       console.error('Failed to switch profile:', err)
     }
@@ -151,6 +176,12 @@ export default function SettingsPage() {
 
   const handleAddNewAccount = () => {
     try {
+      if (addAccount) {
+        addAccount()
+        navigate('/login')
+        return
+      }
+
       const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
       const current = saved.filter(r => r.user_id !== user.id)
       current.push({
@@ -162,12 +193,17 @@ export default function SettingsPage() {
         last_name: user.last_name,
         full_name: user.full_name,
         avatar: user.avatar,
+        org_id: user.org_id ?? null,
+        org_name: user.org_name ?? null,
+        org_logo_url: user.org_logo_url ?? null,
+        preferred_language: user.preferred_language || 'en',
         access_token: localStorage.getItem('access_token'),
         refresh_token: localStorage.getItem('refresh_token'),
         teacher_id: user.teacher_id,
         student_id: user.student_id,
         grade: user.grade,
-        section: user.section
+        section: user.section,
+        user_data: user
       })
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
@@ -177,7 +213,6 @@ export default function SettingsPage() {
       localStorage.removeItem('user')
 
       navigate('/login')
-      window.location.reload()
     } catch (err) {
       console.error(err)
     }
@@ -205,9 +240,12 @@ export default function SettingsPage() {
         full_name: `${firstName} ${lastName}`,
         phone
       }
-      localStorage.setItem('user', JSON.stringify(updatedUser))
+      if (updateUser) {
+        updateUser(updatedUser)
+      } else {
+        localStorage.setItem('user', JSON.stringify(updatedUser))
+      }
       setIsEditing(false)
-      window.location.reload()
     } catch (err) {
       console.error(err)
     } finally {

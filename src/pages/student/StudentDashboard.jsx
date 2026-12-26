@@ -13,9 +13,14 @@ import TestResultsPieChart from '../../components/charts/TestResultsPieChart'
 import SubjectAttendanceBars from '../../components/charts/SubjectAttendanceBars'
 
 export default function StudentDashboard() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth() || {}
   const { t } = useTranslation()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    refreshUser?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const [stats, setStats] = useState({
     attendance_percentage: 0,
@@ -68,7 +73,7 @@ export default function StudentDashboard() {
       }
     }
     fetchDashboardData()
-  }, [user])
+  }, [user?.id, user?.student_id, user?.grade, user?.section])
 
   // Attendance pop-up: the web app has no live push channel, so this polls
   // /notifications while the student is on this page and pops up a 3s toast

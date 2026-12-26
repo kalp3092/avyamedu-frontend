@@ -10,9 +10,14 @@ import AttendanceCountBars from '../../components/charts/AttendanceCountBars'
 import ExplodedPieChart from '../../components/charts/ExplodedPieChart'
 
 export default function TeacherDashboard() {
-  const { user } = useAuth()
+  const { user, switchAccount, addAccount, refreshUser } = useAuth() || {}
   const { t } = useTranslation()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    refreshUser?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [homeworkCount, setHomeworkCount] = useState(0)
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0)
   const [presentCount, setPresentCount] = useState(0)
@@ -29,10 +34,12 @@ export default function TeacherDashboard() {
 
   const [teacherStats, setTeacherStats] = useState(null)
 
+  const firstClass = classOptions[0] || null
+  const firstSubject = subjectOptions[0] || null
   useEffect(() => {
-    if (classOptions.length > 0 && !performerClass) setPerformerClass(classOptions[0])
-    if (subjectOptions.length > 0 && !performerSubject) setPerformerSubject(subjectOptions[0])
-  }, [user])
+    if (firstClass && !performerClass) setPerformerClass(firstClass)
+    if (firstSubject && !performerSubject) setPerformerSubject(firstSubject)
+  }, [firstClass, firstSubject, performerClass, performerSubject])
 
   useEffect(() => {
     if (!performerClass || !performerSubject) return
@@ -91,32 +98,43 @@ export default function TeacherDashboard() {
   const [showSwitchModal, setShowSwitchModal] = useState(false)
   const [switchingTo, setSwitchingTo] = useState(null)
   const [switchError, setSwitchError] = useState('')
-  const { user: currentUser, switchAccount, addAccount } = useAuth()
   const [savedAccounts, setSavedAccounts] = useState([])
 
   useEffect(() => {
-    if (showSwitchModal) {
+    if (showSwitchModal && user?.id) {
       const savedRaw = localStorage.getItem('educore_saved_accounts')
       let savedList = savedRaw ? JSON.parse(savedRaw) : []
-      const exists = savedList.some(acc => acc.user_id === currentUser.id)
+      const exists = savedList.some(acc => acc.user_id === user.id)
       
-      if (!exists && currentUser) {
+      if (!exists) {
         savedList.push({
-          user_id: currentUser.id,
-          email: currentUser.email,
-          full_name: currentUser.full_name,
-          role: currentUser.role,
-          avatar: currentUser.avatar,
+          user_id: user.id,
+          email: user.email,
+          phone: user.phone ?? null,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          full_name: user.full_name,
+          role: user.role,
+          avatar: user.avatar ?? null,
+          org_id: user.org_id ?? null,
+          org_name: user.org_name ?? null,
+          org_logo_url: user.org_logo_url ?? null,
+          preferred_language: user.preferred_language || 'en',
+          teacher_id: user.teacher_id ?? null,
+          student_id: user.student_id ?? null,
+          grade: user.grade ?? null,
+          section: user.section ?? null,
           access_token: localStorage.getItem('access_token'),
           refresh_token: localStorage.getItem('refresh_token'),
-          user_data: currentUser
+          user_data: user
         })
         localStorage.setItem('educore_saved_accounts', JSON.stringify(savedList))
       }
       
-      setSavedAccounts(savedList.filter(acc => acc.user_id !== currentUser.id))
+      setSavedAccounts(savedList.filter(acc => acc.user_id !== user.id))
     }
-  }, [showSwitchModal, currentUser])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSwitchModal, user?.id])
 
   const handleSwitchProfile = (targetUserId) => {
     setSwitchError('')
@@ -170,7 +188,7 @@ export default function TeacherDashboard() {
       }
     }
     fetchDashboardStats()
-  }, [user])
+  }, [user?.id])
 
   // "Present Today" follows the teacher's live timetable: while a
   // ScheduleEvent is currently in session, it shows that class+subject's

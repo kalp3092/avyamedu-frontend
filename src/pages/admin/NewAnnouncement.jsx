@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
@@ -8,6 +9,7 @@ import Icon from '../../components/common/Icon'
 export default function NewAnnouncement() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { user } = useAuth() || {}
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
   const [targetRoles, setTargetRoles] = useState(['student']) // student, teacher

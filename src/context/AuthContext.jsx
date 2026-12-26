@@ -4,6 +4,91 @@ import api from '../api/axios'
 
 const AuthContext = createContext(null)
 
+function safeParseJson(raw, fallback) {
+  if (!raw) return fallback
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+function buildSavedAccountEntry(userData, accessToken, refreshToken) {
+  return {
+    user_id: userData.id,
+    email: userData.email,
+    phone: userData.phone ?? null,
+    role: userData.role,
+    first_name: userData.first_name,
+    last_name: userData.last_name,
+    full_name: userData.full_name,
+    avatar: userData.avatar ?? null,
+    org_id: userData.org_id ?? null,
+    org_name: userData.org_name ?? null,
+    org_logo_url: userData.org_logo_url ?? null,
+    preferred_language: userData.preferred_language || 'en',
+    teacher_id: userData.teacher_id ?? null,
+    student_id: userData.student_id ?? null,
+    grade: userData.grade ?? null,
+    section: userData.section ?? null,
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    user_data: userData,
+  }
+}
+
+function extractSavedUser(acc) {
+  if (!acc) return null
+  const base = acc.user_data && typeof acc.user_data === 'object' ? acc.user_data : {}
+  return {
+    ...base,
+    id: base.id || acc.user_id,
+    email: base.email ?? acc.email,
+    phone: base.phone ?? acc.phone ?? null,
+    role: base.role ?? acc.role,
+    first_name: base.first_name ?? acc.first_name,
+    last_name: base.last_name ?? acc.last_name,
+    full_name: base.full_name ?? acc.full_name,
+    avatar: base.avatar ?? acc.avatar ?? null,
+    org_id: base.org_id ?? acc.org_id ?? null,
+    org_name: base.org_name ?? acc.org_name ?? null,
+    org_logo_url: base.org_logo_url ?? acc.org_logo_url ?? null,
+    preferred_language: base.preferred_language ?? acc.preferred_language ?? 'en',
+    teacher_id: base.teacher_id ?? acc.teacher_id ?? null,
+    student_id: base.student_id ?? acc.student_id ?? null,
+    grade: base.grade ?? acc.grade ?? null,
+    section: base.section ?? acc.section ?? null,
+  }
+}
+
+function getSavedAccountsList() {
+  const parsed = safeParseJson(localStorage.getItem('educore_saved_accounts'), [])
+  return Array.isArray(parsed) ? parsed : []
+}
+
+function syncSavedAccount(userData, accessToken, refreshToken, { upsert = false } = {}) {
+  if (!userData?.id) return
+  const savedList = getSavedAccountsList()
+  const exists = savedList.some(acc => acc.user_id === userData.id)
+  if (!exists && !upsert) return
+
+  let nextList
+  if (exists) {
+    nextList = savedList.map(acc => {
+      if (acc.user_id !== userData.id) return acc
+      return buildSavedAccountEntry(
+        userData,
+        accessToken ?? acc.access_token,
+        refreshToken ?? acc.refresh_token
+      )
+    })
+  } else {
+    nextList = [...savedList, buildSavedAccountEntry(userData, accessToken, refreshToken)]
+  }
+  localStorage.setItem('educore_saved_accounts', JSON.stringify(nextList))
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -19,20 +104,37 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Refreshes the cached profile from the server — the copy saved at login
-  // never otherwise updates on its own, so a class/subject reassignment made
-  // after the session started (e.g. a teacher assigned a new class later)
-  // would stay invisible until the user logged out and back in. Stable via
-  // useCallback so the poll/focus effect below doesn't need to depend on it.
+  // never otherwise updates on its own, so a class/subject reassignment or
+  // org branding change made after the session started would stay invisible
+  // until the user logged out and back in. Stable via useCallback so the
+  // poll/focus effect below doesn't need to depend on it.
   const refreshUser = useCallback(async () => {
     try {
       const { data } = await api.get('/auth/me')
-      localStorage.setItem('user', JSON.stringify(data))
-      setUser(data)
-      return data
+      const rawUser = data?.id ? data : (data?.user || data)
+      if (!rawUser || typeof rawUser !== 'object' || Array.isArray(rawUser)) return null
+      const nextUser = {
+        ...rawUser,
+        org_id: rawUser.org_id ?? data?.organization?.id ?? null,
+        org_name: rawUser.org_name ?? data?.organization?.name ?? null,
+        org_logo_url: rawUser.org_logo_url ?? data?.organization?.logo_url ?? null,
+      }
+      localStorage.setItem('user', JSON.stringify(nextUser))
+      setUser(nextUser)
+      syncSavedAccount(nextUser, null, null, { upsert: false })
+      return nextUser
     } catch (err) {
       console.error('Failed to refresh user profile:', err)
       return null
     }
+  }, [])
+
+  const updateUser = useCallback((nextUser) => {
+    if (!nextUser || typeof nextUser !== 'object' || Array.isArray(nextUser)) return null
+    localStorage.setItem('user', JSON.stringify(nextUser))
+    setUser(nextUser)
+    syncSavedAccount(nextUser, null, null, { upsert: false })
+    return nextUser
   }, [])
 
   // Persists the language choice to this account's own profile (not just
@@ -40,23 +142,41 @@ export function AuthProvider({ children }) {
   // immediately without waiting on the next poll.
   const changeLanguage = useCallback(async (language) => {
     const { data } = await api.patch('/auth/me/language', { language })
-    localStorage.setItem('user', JSON.stringify(data))
-    setUser(data)
-    return data
+    const nextUser = data?.id ? data : (data?.user || data)
+    localStorage.setItem('user', JSON.stringify(nextUser))
+    setUser(nextUser)
+    syncSavedAccount(nextUser, null, null, { upsert: false })
+    return nextUser
   }, [])
 
   useEffect(() => {
+    let active = true
     const token = localStorage.getItem('access_token')
-    const storedUser = localStorage.getItem('user')
-    if (token && storedUser) {
-      setUser(JSON.parse(storedUser))
-      // The cached copy could be arbitrarily stale (e.g. a tab left open for
-      // days) — reconcile it immediately rather than waiting on the poll.
-      refreshUser()
+    if (token) {
+      const storedUser = safeParseJson(localStorage.getItem('user'), null)
+      const hasValidStoredUser = Boolean(
+        storedUser && typeof storedUser === 'object' && !Array.isArray(storedUser)
+      )
+      if (hasValidStoredUser) {
+        setUser(storedUser)
+        setLoading(false)
+        // The cached copy could be arbitrarily stale — reconcile it
+        // immediately against /auth/me rather than waiting on the poll.
+        refreshUser()
+      } else {
+        // Keep loading=true until /auth/me settles so ProtectedRoute does
+        // not redirect authenticated users to /login while recovering.
+        refreshUser().finally(() => {
+          if (active) setLoading(false)
+        })
+      }
+    } else {
+      setLoading(false)
     }
-    setLoading(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [refreshUser])
 
   // Language is a per-account preference, not a per-device one — whichever
   // account is active drives the UI language. A fresh/different account
@@ -67,7 +187,7 @@ export function AuthProvider({ children }) {
     i18n.changeLanguage(user?.preferred_language || 'en')
   }, [user?.preferred_language, user?.id])
 
-  // Keeps every page's view of assigned_classes/subjects/etc. fresh without
+  // Keeps every page's view of assigned_classes/subjects/org_name fresh without
   // each one having to remember to refetch itself — a single shared poll,
   // plus an immediate refresh whenever the tab/window regains focus so
   // coming back from being away doesn't wait out the poll interval.
@@ -106,39 +226,26 @@ export function AuthProvider({ children }) {
     setUser(data.user)
 
     if (rememberMe) {
-      const savedRaw = localStorage.getItem('educore_saved_accounts')
-      let savedList = savedRaw ? JSON.parse(savedRaw) : []
-      savedList = savedList.filter(acc => acc.user_id !== data.user.id)
-      savedList.push({
-        user_id: data.user.id,
-        email: data.user.email,
-        full_name: data.user.full_name,
-        role: data.user.role,
-        avatar: data.user.avatar,
-        access_token: data.access,
-        refresh_token: data.refresh,
-        user_data: data.user
-      })
-      localStorage.setItem('educore_saved_accounts', JSON.stringify(savedList))
+      syncSavedAccount(data.user, data.access, data.refresh, { upsert: true })
     }
     return data.user
   }
 
   const logout = () => {
-    const currentUserId = user?.id
-    
-    const savedRaw = localStorage.getItem('educore_saved_accounts')
-    let savedList = savedRaw ? JSON.parse(savedRaw) : []
-    savedList = savedList.filter(acc => acc.user_id !== currentUserId)
+    const currentUserId = user?.id || safeParseJson(localStorage.getItem('user'), null)?.id
+
+    const savedList = getSavedAccountsList().filter(acc => acc.user_id !== currentUserId)
     localStorage.setItem('educore_saved_accounts', JSON.stringify(savedList))
 
     if (savedList.length > 0) {
       const nextAcc = savedList[0]
+      const nextUser = extractSavedUser(nextAcc)
       localStorage.setItem('access_token', nextAcc.access_token)
       localStorage.setItem('refresh_token', nextAcc.refresh_token)
-      localStorage.setItem('user', JSON.stringify(nextAcc.user_data))
-      setUser(nextAcc.user_data)
-      return nextAcc.user_data
+      localStorage.setItem('user', JSON.stringify(nextUser))
+      setUser(nextUser)
+      refreshUser()
+      return nextUser
     } else {
       localStorage.removeItem('access_token')
       localStorage.removeItem('refresh_token')
@@ -149,31 +256,29 @@ export function AuthProvider({ children }) {
   }
 
   const switchAccount = (targetUserId) => {
-    const savedRaw = localStorage.getItem('educore_saved_accounts')
-    let savedList = savedRaw ? JSON.parse(savedRaw) : []
-    
-    if (user) {
-      savedList = savedList.map(acc => {
-        if (acc.user_id === user.id) {
-          return {
-            ...acc,
-            access_token: localStorage.getItem('access_token'),
-            refresh_token: localStorage.getItem('refresh_token')
-          }
-        }
-        return acc
-      })
+    let savedList = getSavedAccountsList()
+
+    if (user?.id) {
+      const accessToken = localStorage.getItem('access_token')
+      const refreshToken = localStorage.getItem('refresh_token')
+      const exists = savedList.some(acc => acc.user_id === user.id)
+      const entry = buildSavedAccountEntry(user, accessToken, refreshToken)
+      savedList = exists
+        ? savedList.map(acc => (acc.user_id === user.id ? entry : acc))
+        : [...savedList, entry]
     }
 
     const targetAcc = savedList.find(acc => acc.user_id === targetUserId)
     if (!targetAcc) return null
 
+    const nextUser = extractSavedUser(targetAcc)
     localStorage.setItem('access_token', targetAcc.access_token)
     localStorage.setItem('refresh_token', targetAcc.refresh_token)
-    localStorage.setItem('user', JSON.stringify(targetAcc.user_data))
+    localStorage.setItem('user', JSON.stringify(nextUser))
     localStorage.setItem('educore_saved_accounts', JSON.stringify(savedList))
-    setUser(targetAcc.user_data)
-    return targetAcc.user_data
+    setUser(nextUser)
+    refreshUser()
+    return nextUser
   }
 
   const switchRole = async (targetUserId) => {
@@ -182,24 +287,21 @@ export function AuthProvider({ children }) {
     localStorage.setItem('refresh_token', data.refresh)
     localStorage.setItem('user', JSON.stringify(data.user))
     setUser(data.user)
+    syncSavedAccount(data.user, data.access, data.refresh, { upsert: false })
     return data.user
   }
 
   const addAccount = () => {
-    const savedRaw = localStorage.getItem('educore_saved_accounts')
-    let savedList = savedRaw ? JSON.parse(savedRaw) : []
-    
-    if (user) {
-      savedList = savedList.map(acc => {
-        if (acc.user_id === user.id) {
-          return {
-            ...acc,
-            access_token: localStorage.getItem('access_token'),
-            refresh_token: localStorage.getItem('refresh_token')
-          }
-        }
-        return acc
-      })
+    let savedList = getSavedAccountsList()
+
+    if (user?.id) {
+      const accessToken = localStorage.getItem('access_token')
+      const refreshToken = localStorage.getItem('refresh_token')
+      const exists = savedList.some(acc => acc.user_id === user.id)
+      const entry = buildSavedAccountEntry(user, accessToken, refreshToken)
+      savedList = exists
+        ? savedList.map(acc => (acc.user_id === user.id ? entry : acc))
+        : [...savedList, entry]
       localStorage.setItem('educore_saved_accounts', JSON.stringify(savedList))
     }
 
@@ -210,7 +312,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, linkedProfiles, login, logout, switchAccount, switchRole, addAccount, refreshUser, changeLanguage }}>
+    <AuthContext.Provider value={{ user, loading, linkedProfiles, login, logout, switchAccount, switchRole, addAccount, refreshUser, updateUser, changeLanguage }}>
       {children}
     </AuthContext.Provider>
   )

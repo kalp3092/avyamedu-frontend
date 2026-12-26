@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
@@ -9,6 +10,7 @@ import { formatDateDMY } from '../../utils/dateFormat'
 export default function AdminReports() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { user } = useAuth() || {}
   const [loading, setLoading] = useState(true)
   const [reportType, setReportType] = useState('class') // 'class' | 'teacher' | 'subject' | 'student'
 

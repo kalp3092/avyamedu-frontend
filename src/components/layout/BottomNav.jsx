@@ -38,10 +38,19 @@ const NAV_ITEMS = {
   ],
 }
 
+function getSafeSavedAccounts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
 export default function BottomNav({ role = 'student' }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, switchAccount, addAccount } = useAuth() || {}
   const { t } = useTranslation()
 
   const items = NAV_ITEMS[role] || NAV_ITEMS.student
@@ -80,14 +89,10 @@ export default function BottomNav({ role = 'student' }) {
 
   useEffect(() => {
     if (isOpen) {
-      try {
-        const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
-        setSavedAccounts(saved.filter(r => r.user_id !== user.id))
-      } catch (err) {
-        console.error(err)
-      }
+      const saved = getSafeSavedAccounts()
+      setSavedAccounts(user?.id ? saved.filter(r => r.user_id !== user.id) : saved)
     }
-  }, [isOpen])
+  }, [isOpen, user?.id])
 
   // Custom long press event handlers
   const handleStart = () => {
@@ -114,42 +119,83 @@ export default function BottomNav({ role = 'student' }) {
 
   const handleSwitchProfile = async (targetUserId) => {
     try {
-      const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
+      if (switchAccount) {
+        const switched = switchAccount(targetUserId)
+        if (switched?.role) {
+          setIsOpen(false)
+          navigate(`/${switched.role}/dashboard`, { replace: true })
+        }
+        return
+      }
+
+      const saved = getSafeSavedAccounts()
       const match = saved.find(r => r.user_id === targetUserId)
       if (!match) return
 
       // Save active session user to saved before switching
-      const current = saved.filter(r => r.user_id !== user.id)
-      current.push({
-        user_id: user.id,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        full_name: user.full_name,
-        avatar: user.avatar,
-        access_token: localStorage.getItem('access_token'),
-        refresh_token: localStorage.getItem('refresh_token'),
-      })
+      const current = user?.id ? saved.filter(r => r.user_id !== user.id) : [...saved]
+      if (user?.id) {
+        current.push({
+          user_id: user.id,
+          email: user.email,
+          phone: user.phone ?? null,
+          role: user.role,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          full_name: user.full_name,
+          avatar: user.avatar ?? null,
+          org_id: user.org_id ?? null,
+          org_name: user.org_name ?? null,
+          org_logo_url: user.org_logo_url ?? null,
+          preferred_language: user.preferred_language || 'en',
+          teacher_id: user.teacher_id ?? null,
+          student_id: user.student_id ?? null,
+          grade: user.grade ?? null,
+          section: user.section ?? null,
+          access_token: localStorage.getItem('access_token'),
+          refresh_token: localStorage.getItem('refresh_token'),
+          user_data: user,
+        })
+      }
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
-      // Swap active session details
+      // Swap active session details while preserving full metadata
       localStorage.setItem('access_token', match.access_token)
       localStorage.setItem('refresh_token', match.refresh_token)
-      localStorage.setItem('user', JSON.stringify(match.user_data || {
-        id: match.user_id,
-        email: match.email,
-        phone: match.phone,
-        role: match.role,
-        first_name: match.first_name,
-        last_name: match.last_name,
-        full_name: match.full_name,
-        avatar: match.avatar,
-      }))
+      const nextUser = match.user_data && typeof match.user_data === 'object' && !Array.isArray(match.user_data)
+        ? {
+            ...match.user_data,
+            org_id: match.user_data.org_id ?? match.org_id ?? null,
+            org_name: match.user_data.org_name ?? match.org_name ?? null,
+            org_logo_url: match.user_data.org_logo_url ?? match.org_logo_url ?? null,
+            preferred_language: match.user_data.preferred_language ?? match.preferred_language ?? 'en',
+            teacher_id: match.user_data.teacher_id ?? match.teacher_id ?? null,
+            student_id: match.user_data.student_id ?? match.student_id ?? null,
+            grade: match.user_data.grade ?? match.grade ?? null,
+            section: match.user_data.section ?? match.section ?? null,
+          }
+        : {
+            id: match.user_id,
+            email: match.email,
+            phone: match.phone ?? null,
+            role: match.role,
+            first_name: match.first_name,
+            last_name: match.last_name,
+            full_name: match.full_name,
+            avatar: match.avatar ?? null,
+            org_id: match.org_id ?? null,
+            org_name: match.org_name ?? null,
+            org_logo_url: match.org_logo_url ?? null,
+            preferred_language: match.preferred_language ?? 'en',
+            teacher_id: match.teacher_id ?? null,
+            student_id: match.student_id ?? null,
+            grade: match.grade ?? null,
+            section: match.section ?? null,
+          }
+      localStorage.setItem('user', JSON.stringify(nextUser))
 
       setIsOpen(false)
-      window.location.href = `/${match.role}/dashboard`
+      navigate(`/${nextUser.role}/dashboard`, { replace: true })
     } catch (err) {
       console.error(err)
     }
@@ -157,20 +203,38 @@ export default function BottomNav({ role = 'student' }) {
 
   const handleAddNewAccount = () => {
     try {
-      const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
-      const current = saved.filter(r => r.user_id !== user.id)
-      current.push({
-        user_id: user.id,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        full_name: user.full_name,
-        avatar: user.avatar,
-        access_token: localStorage.getItem('access_token'),
-        refresh_token: localStorage.getItem('refresh_token'),
-      })
+      if (addAccount) {
+        addAccount()
+        setIsOpen(false)
+        navigate('/login')
+        return
+      }
+
+      const saved = getSafeSavedAccounts()
+      const current = user?.id ? saved.filter(r => r.user_id !== user.id) : [...saved]
+      if (user?.id) {
+        current.push({
+          user_id: user.id,
+          email: user.email,
+          phone: user.phone ?? null,
+          role: user.role,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          full_name: user.full_name,
+          avatar: user.avatar ?? null,
+          org_id: user.org_id ?? null,
+          org_name: user.org_name ?? null,
+          org_logo_url: user.org_logo_url ?? null,
+          preferred_language: user.preferred_language || 'en',
+          teacher_id: user.teacher_id ?? null,
+          student_id: user.student_id ?? null,
+          grade: user.grade ?? null,
+          section: user.section ?? null,
+          access_token: localStorage.getItem('access_token'),
+          refresh_token: localStorage.getItem('refresh_token'),
+          user_data: user,
+        })
+      }
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
       localStorage.removeItem('access_token')
@@ -178,7 +242,7 @@ export default function BottomNav({ role = 'student' }) {
       localStorage.removeItem('user')
 
       setIsOpen(false)
-      window.location.href = '/login'
+      navigate('/login')
     } catch (err) {
       console.error(err)
     }
