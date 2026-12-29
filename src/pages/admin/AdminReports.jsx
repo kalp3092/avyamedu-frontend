@@ -35,6 +35,8 @@ export default function AdminReports() {
   // Scoped Data Lists — real per-class / per-subject aggregates from the backend
   const [classReports, setClassReports] = useState([])
   const [subjectReports, setSubjectReports] = useState([])
+  const [todayClassAttendance, setTodayClassAttendance] = useState([])
+  const [todayDate, setTodayDate] = useState('')
 
   // Helper helper to return letter grades
   const getLetterGrade = (percentage) => {
@@ -69,6 +71,8 @@ export default function AdminReports() {
         if (breakdownRes.data) {
           setClassReports(breakdownRes.data.class_reports || [])
           setSubjectReports(breakdownRes.data.subject_reports || [])
+          setTodayClassAttendance(breakdownRes.data.today_class_attendance || [])
+          setTodayDate(breakdownRes.data.today_date || '')
         }
       } catch (err) {
         console.error('Failed to load reports metadata:', err)
@@ -235,6 +239,53 @@ export default function AdminReports() {
                   <div className="bg-surface-container-low p-4 rounded-2xl border border-outline-variant/20">
                     <p className="text-[9px] uppercase font-bold text-outline">{t('adminReports.attendanceRate')}</p>
                     <p className="text-xl font-black text-emerald-700 mt-1">{stats.attendanceRate}%</p>
+                  </div>
+                </div>
+
+                {/* Today's Class-Wise Attendance Table */}
+                <div className="space-y-3 animate-fadeIn">
+                  <div className="flex items-center justify-between border-b border-outline-variant/20 pb-1">
+                    <h3 className="text-xs font-black text-gray-800 uppercase tracking-wider">
+                      Today's Class-Wise Attendance {todayDate ? `(${todayDate})` : ''}
+                    </h3>
+                  </div>
+                  <div className="border border-outline-variant/25 rounded-2xl overflow-hidden text-xs">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-outline-variant/20 font-bold text-on-surface-variant">
+                          <th className="p-3">Class</th>
+                          <th className="p-3">Total Students</th>
+                          <th className="p-3">Present</th>
+                          <th className="p-3">Absent</th>
+                          <th className="p-3">Attendance %</th>
+                          <th className="p-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/15 font-semibold text-on-surface">
+                        {todayClassAttendance.length === 0 ? (
+                          <tr>
+                            <td colSpan="6" className="p-4 text-center text-on-surface-variant font-semibold text-xs">
+                              {t('adminReports.noClassesFound')}
+                            </td>
+                          </tr>
+                        ) : todayClassAttendance.map((row, idx) => (
+                          <tr key={row.class_key || idx} className="hover:bg-surface-container-low/30">
+                            <td className="p-3 font-bold">Class {row.class_key}</td>
+                            <td className="p-3">{row.total_students}</td>
+                            <td className="p-3 text-emerald-700">{row.present_count}</td>
+                            <td className="p-3 text-error">{row.absent_count}</td>
+                            <td className="p-3 font-bold">{row.is_marked ? `${row.attendance_rate}%` : '—'}</td>
+                            <td className="p-3 text-right">
+                              <span className={`px-2 py-0.5 text-[9px] font-bold uppercase rounded-full ${
+                                row.is_marked ? 'bg-green-100 text-green-800' : 'bg-surface-container text-outline'
+                              }`}>
+                                {row.is_marked ? 'Marked' : 'Not Marked'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
