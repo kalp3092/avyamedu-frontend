@@ -30,7 +30,9 @@ export default function TeacherAttendance() {
     return `${yyyy}-${mm}-${dd}`
   })
 
-  const assignedClasses = user?.assigned_classes || []
+  const assignedClasses = user?.role === 'teacher'
+    ? (user?.class_teacher_classes || [])
+    : (user?.assigned_classes || [])
   const [selectedClass, setSelectedClass] = useState(assignedClasses[0] || '')
 
   const rawSubjects = user?.subjects || []
@@ -557,7 +559,11 @@ export default function TeacherAttendance() {
         {viewMode === 'students' && (assignedClasses.length === 0 || subjects.length === 0) && (
           <div className="bg-surface-container-lowest p-8 text-center rounded-2xl border border-outline-variant/30 animate-fadeIn">
             <Icon name="school" className="text-4xl text-on-surface-variant" />
-            <p className="text-xs text-on-surface-variant font-bold mt-2">{t('teacherAttendance.noClassOrSubjectAssigned')}</p>
+            <p className="text-xs text-on-surface-variant font-bold mt-2">
+              {user?.role === 'teacher' && assignedClasses.length === 0
+                ? 'Only the assigned Class Teacher can take attendance. You are not assigned as Class Teacher for any class.'
+                : t('teacherAttendance.noClassOrSubjectAssigned')}
+            </p>
           </div>
         )}
 
