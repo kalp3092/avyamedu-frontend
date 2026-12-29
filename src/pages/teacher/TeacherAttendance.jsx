@@ -33,7 +33,8 @@ export default function TeacherAttendance() {
   const assignedClasses = user?.assigned_classes || []
   const [selectedClass, setSelectedClass] = useState(assignedClasses[0] || '')
 
-  const subjects = user?.subjects || []
+  const rawSubjects = user?.subjects || []
+  const subjects = rawSubjects.length > 0 ? rawSubjects : (assignedClasses.length > 0 ? ['General'] : [])
   const [selectedSubject, setSelectedSubject] = useState(subjects[0] || '')
 
   const [students, setStudents] = useState([])

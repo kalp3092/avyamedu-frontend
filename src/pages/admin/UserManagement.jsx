@@ -27,6 +27,7 @@ export default function UserManagement() {
   const [assigningClass, setAssigningClass] = useState(null)
   const [classAssignSubjects, setClassAssignSubjects] = useState([])
   const [classAssignTeachers, setClassAssignTeachers] = useState({})
+  const [classAssignClassTeacher, setClassAssignClassTeacher] = useState('')
   const [assignCustomSubject, setAssignCustomSubject] = useState('')
   const [assignError, setAssignError] = useState(null)
   const [assignSubmitting, setAssignSubmitting] = useState(false)
@@ -39,6 +40,7 @@ export default function UserManagement() {
   const sectionOptions = [...new Set(classesList.map(c => c.section))].sort()
 
   const DEFAULT_SUBJECTS = [
+    'General',
     'Mathematics', 'Science', 'English', 'Physics', 'Chemistry', 'Biology',
     'Social Science', 'History', 'Geography', 'Computer Science', 'Hindi',
     'Gujarati', 'Economics', 'Accountancy', 'Business Studies', 'Physical Education',
@@ -188,6 +190,7 @@ export default function UserManagement() {
     setAssigningClass(cls)
     setClassAssignSubjects(subs)
     setClassAssignTeachers(teacherMap)
+    setClassAssignClassTeacher(cls.class_teacher_id || '')
     setAssignCustomSubject('')
     setAssignError(null)
     setAssignClassModalOpen(true)
@@ -226,6 +229,7 @@ export default function UserManagement() {
     setAssignError(null)
     try {
       const payload = {
+        class_teacher_id: classAssignClassTeacher || null,
         assignments: classAssignSubjects.map(sub => ({
           subject: sub,
           teacher_id: classAssignTeachers[sub] || null
@@ -613,7 +617,7 @@ export default function UserManagement() {
         if (teacherId) {
           const removedClasses = originalAssignedClasses.filter(c => !formData.assigned_classes.includes(c))
           for (const cls of removedClasses) {
-            await api.put(`/teacher-assignments/${teacherId}/${cls}`, { subjects: [] })
+            await api.put(`/teacher-assignments/${teacherId}/${cls}`, { subjects: [], remove_class: true })
           }
           for (const cls of formData.assigned_classes) {
             await api.put(`/teacher-assignments/${teacherId}/${cls}`, { subjects: formData.classSubjects[cls] || [] })
@@ -916,6 +920,12 @@ export default function UserManagement() {
                       </button>
                     </div>
                   </div>
+                  {cls.class_teacher_name && (
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-primary/10 text-primary text-[11px] font-bold w-fit">
+                      <Icon name="person" className="text-xs" />
+                      <span>Class Teacher: {cls.class_teacher_name}</span>
+                    </div>
+                  )}
                   {(cls.assignments?.length > 0) && (
                     <div className="flex flex-wrap gap-1 pt-1 border-t border-outline-variant/15">
                       {cls.assignments.slice(0, 4).map(a => (
@@ -1362,6 +1372,22 @@ export default function UserManagement() {
               </div>
 
               <form onSubmit={handleSaveClassAssignments} className="space-y-4">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] text-outline font-bold uppercase">Class Teacher (1 per class, can take attendance)</label>
+                  <select
+                    value={classAssignClassTeacher}
+                    onChange={(e) => setClassAssignClassTeacher(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface-container-low text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
+                  >
+                    <option value="">No Class Teacher</option>
+                    {teachersList.map(teacher => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="flex flex-col gap-2">
                   <label className="text-[10px] text-outline font-bold uppercase">{t('userManagement.selectSubjects')}</label>
                   <div className="flex flex-wrap gap-1.5">
@@ -1406,24 +1432,34 @@ export default function UserManagement() {
                   <div className="flex flex-col gap-2 border-t border-outline-variant/20 pt-3">
                     <label className="text-[10px] text-outline font-bold uppercase">{t('userManagement.assignTeachersToSubjects')}</label>
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                      {classAssignSubjects.map(sub => (
-                        <div key={sub} className="flex items-center gap-2 bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/30">
-                          <span className="text-xs font-bold text-on-surface w-36 truncate" title={sub}>{sub}</span>
-                          <select
-                            value={classAssignTeachers[sub] || ''}
-                            onChange={(e) => setClassAssignTeachers(prev => ({ ...prev, [sub]: e.target.value }))}
-                            className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface-container-lowest text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
-                          >
-                            <option value="">{t('userManagement.noTeacherAssigned')}</option>
-                            {teachersList.map(teacher => (
-                              <option key={teacher.id} value={teacher.id}>
-                                {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
-                                {(teacher.subjects || []).includes(sub) ? ' ★' : ''}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ))}
+                      {classAssignSubjects.map(sub => {
+                        const usedElsewhere = new Set(
+                          Object.entries(classAssignTeachers)
+                            .filter(([s, tid]) => s !== sub && tid)
+                            .map(([, tid]) => tid)
+                        )
+                        const eligibleTeachers = teachersList.filter(
+                          teacher => !usedElsewhere.has(teacher.id) || classAssignTeachers[sub] === teacher.id
+                        )
+                        return (
+                          <div key={sub} className="flex items-center gap-2 bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/30">
+                            <span className="text-xs font-bold text-on-surface w-36 truncate" title={sub}>{sub}</span>
+                            <select
+                              value={classAssignTeachers[sub] || ''}
+                              onChange={(e) => setClassAssignTeachers(prev => ({ ...prev, [sub]: e.target.value }))}
+                              className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface-container-lowest text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
+                            >
+                              <option value="">{t('userManagement.noTeacherAssigned')}</option>
+                              {eligibleTeachers.map(teacher => (
+                                <option key={teacher.id} value={teacher.id}>
+                                  {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
+                                  {(teacher.subjects || []).includes(sub) ? ' ★' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 )}
