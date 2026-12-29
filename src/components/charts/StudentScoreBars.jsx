@@ -1,10 +1,12 @@
+import { useTranslation } from 'react-i18next';
+
 export default function StudentScoreBars({ data, passMark = 40 }) {
-  // data: [{ name: 'Priya Verma', initials: 'PV', score: 90.3 }, ...] - already sorted desc
+  const { t } = useTranslation();
 
   if (!data || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-32 text-on-surface-variant font-semibold text-sm">
-        No recorded results yet
+        {t('teacherDashboard.noResultsRecorded')}
       </div>
     );
   }

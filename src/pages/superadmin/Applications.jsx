@@ -1,13 +1,9 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import api from '../../api/axios'
 import Icon from '../../components/common/Icon'
-
-const TABS = [
-  { key: 'pending', label: 'Pending', countKey: 'pending' },
-  { key: 'active', label: 'Approved', countKey: 'approved' },
-  { key: 'rejected', label: 'Declined', countKey: 'rejected' },
-]
+import { getDateLocale } from '../../utils/dateFormat'
 
 const STATUS_STYLE = {
   pending_verification: 'bg-amber-50 text-amber-700',
@@ -16,15 +12,6 @@ const STATUS_STYLE = {
   rejected: 'bg-red-50 text-red-700',
   suspended: 'bg-slate-100 text-slate-600',
 }
-const STATUS_LABEL = {
-  pending_verification: 'Pending',
-  under_review: 'Pending',
-  active: 'Approved',
-  rejected: 'Declined',
-  suspended: 'Suspended',
-}
-
-const fmt = (d) => (d ? new Date(d).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—')
 
 function Row({ label, children }) {
   return (
@@ -36,6 +23,27 @@ function Row({ label, children }) {
 }
 
 export default function Applications() {
+  const { t, i18n } = useTranslation()
+  const tRef = useRef(t)
+  tRef.current = t
+  const lang = i18n?.language || 'en'
+  const locale = getDateLocale(lang)
+  const fmt = (d) => (d ? new Date(d).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+
+  const TABS = [
+    { key: 'pending', label: t('common.statusPending'), countKey: 'pending' },
+    { key: 'active', label: t('common.statusApproved'), countKey: 'approved' },
+    { key: 'rejected', label: t('applications.declined'), countKey: 'rejected' },
+  ]
+
+  const STATUS_LABEL = {
+    pending_verification: t('common.statusPending'),
+    under_review: t('common.statusPending'),
+    active: t('common.statusApproved'),
+    rejected: t('applications.declined'),
+    suspended: t('applications.suspended'),
+  }
+
   const [tab, setTab] = useState('pending')
   const [orgs, setOrgs] = useState([])
   const [counts, setCounts] = useState({ pending: 0, approved: 0, rejected: 0 })
@@ -58,7 +66,7 @@ export default function Applications() {
       setOrgs(data.organizations || [])
       if (data.counts) setCounts(data.counts)
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not load applications.')
+      setError(err.response?.data?.error || tRef.current('applications.loadFailed'))
     } finally {
       setLoading(false)
     }
@@ -79,7 +87,7 @@ export default function Applications() {
   }
 
   const approve = async () => {
-    if (!window.confirm(`Approve "${selected.name}"? They will be able to sign in right away.`)) return
+    if (!window.confirm(t('applications.confirmApprove', { name: selected.name }))) return
     setBusy(true)
     setActionError('')
     try {
@@ -87,7 +95,7 @@ export default function Applications() {
       setSelected(null)
       load()
     } catch (err) {
-      setActionError(err.response?.data?.error || 'Could not approve. Please try again.')
+      setActionError(err.response?.data?.error || t('applications.approveFailed'))
     } finally {
       setBusy(false)
     }
@@ -95,7 +103,7 @@ export default function Applications() {
 
   const decline = async () => {
     if (!reason.trim()) {
-      setActionError('Please give a reason. The applicant will see it.')
+      setActionError(t('applications.reasonRequired'))
       return
     }
     setBusy(true)
@@ -105,7 +113,7 @@ export default function Applications() {
       setSelected(null)
       load()
     } catch (err) {
-      setActionError(err.response?.data?.error || 'Could not decline. Please try again.')
+      setActionError(err.response?.data?.error || t('applications.declineFailed'))
     } finally {
       setBusy(false)
     }
@@ -121,21 +129,21 @@ export default function Applications() {
     <DashboardLayout>
       <div className="space-y-stack-lg">
         <div>
-          <h1 className="text-headline-lg font-semibold text-on-surface">Applications</h1>
-          <p className="text-body-md text-on-surface-variant">Organizations that signed up and are waiting for approval.</p>
+          <h1 className="text-headline-lg font-semibold text-on-surface">{t('nav.applications')}</h1>
+          <p className="text-body-md text-on-surface-variant">{t('applications.subtitle')}</p>
         </div>
 
         <div className="flex flex-col md:flex-row md:items-center gap-3 justify-between">
           <div className="flex gap-2 flex-wrap">
-            {TABS.map((t) => (
+            {TABS.map((tabItem) => (
               <button
-                key={t.key}
-                onClick={() => setTab(t.key)}
+                key={tabItem.key}
+                onClick={() => setTab(tabItem.key)}
                 className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${
-                  tab === t.key ? 'bg-gradient-to-r from-[#6351E0] to-[#DD62F2] text-white shadow-sm' : 'bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant hover:bg-surface-container-low'
+                  tab === tabItem.key ? 'bg-gradient-to-r from-[#6351E0] to-[#DD62F2] text-white shadow-sm' : 'bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant hover:bg-surface-container-low'
                 }`}
               >
-                {t.label} <span className="opacity-80">({counts[t.countKey] ?? 0})</span>
+                {tabItem.label} <span className="opacity-80">({counts[tabItem.countKey] ?? 0})</span>
               </button>
             ))}
           </div>
@@ -144,7 +152,7 @@ export default function Applications() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, owner, email, city"
+              placeholder={t('applications.searchPlaceholder')}
               className="w-full pl-10 pr-3 py-2.5 bg-surface-container-lowest border border-outline-variant/40 rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
@@ -156,7 +164,7 @@ export default function Applications() {
           <div className="flex justify-center py-16"><Icon name="progress_activity" className="animate-spin text-primary text-3xl" /></div>
         ) : visible.length === 0 ? (
           <div className="p-10 text-center bg-surface-container-lowest rounded-[24px] border border-outline-variant/35 text-xs font-semibold text-on-surface-variant">
-            No applications here.
+            {t('applications.noneHere')}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -173,7 +181,7 @@ export default function Applications() {
                       {o.owner_name || '—'} · {o.contact_email || o.admin_email || '—'}
                     </p>
                     <p className="text-[11px] text-outline font-semibold mt-0.5 truncate">
-                      {[o.city, o.state].filter(Boolean).join(', ') || '—'} · Applied {fmt(o.verification_submitted_at || o.created_at)}
+                      {[o.city, o.state].filter(Boolean).join(', ') || '—'} · {t('applications.appliedDate', { date: fmt(o.verification_submitted_at || o.created_at) })}
                     </p>
                   </div>
                   <span className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black ${STATUS_STYLE[o.status] || 'bg-slate-100 text-slate-600'}`}>
@@ -200,24 +208,24 @@ export default function Applications() {
             </div>
 
             <div>
-              <Row label="Owner">{selected.owner_name}</Row>
-              <Row label="Email">{selected.contact_email || selected.admin_email}</Row>
-              <Row label="Phone">{selected.owner_phone || selected.contact_phone}</Row>
-              <Row label="Website">
+              <Row label={t('applications.owner')}>{selected.owner_name}</Row>
+              <Row label={t('userManagement.email')}>{selected.contact_email || selected.admin_email}</Row>
+              <Row label={t('adminManagement.phone')}>{selected.owner_phone || selected.contact_phone}</Row>
+              <Row label={t('applications.website')}>
                 {selected.website_url ? (
                   <a href={selected.website_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{selected.website_url}</a>
                 ) : null}
               </Row>
-              <Row label="Address">{selected.address}</Row>
-              <Row label="City / State">{[selected.city, selected.state].filter(Boolean).join(', ')}</Row>
-              <Row label="Applied">{fmt(selected.verification_submitted_at || selected.created_at)}</Row>
-              <Row label="Reference">{selected.id.slice(-8).toUpperCase()}</Row>
-              {selected.status === 'rejected' && <Row label="Decline reason">{selected.rejection_reason}</Row>}
+              <Row label={t('applications.address')}>{selected.address}</Row>
+              <Row label={t('applications.cityState')}>{[selected.city, selected.state].filter(Boolean).join(', ')}</Row>
+              <Row label={t('applications.applied')}>{fmt(selected.verification_submitted_at || selected.created_at)}</Row>
+              <Row label={t('applications.reference')}>{selected.id.slice(-8).toUpperCase()}</Row>
+              {selected.status === 'rejected' && <Row label={t('applications.declineReason')}>{selected.rejection_reason}</Row>}
             </div>
 
             {history.length > 0 && (
               <div>
-                <h4 className="text-[11px] font-black uppercase tracking-wider text-on-surface-variant mb-1">History</h4>
+                <h4 className="text-[11px] font-black uppercase tracking-wider text-on-surface-variant mb-1">{t('applications.history')}</h4>
                 <ul className="space-y-1">
                   {history.map((h) => (
                     <li key={h.id} className="text-[11px] text-on-surface-variant font-semibold">
@@ -233,17 +241,17 @@ export default function Applications() {
             {canAct && !declining && (
               <div className="flex gap-3 pt-1">
                 <button onClick={() => { setDeclining(true); setActionError('') }} disabled={busy} className="flex-1 py-3 rounded-xl border border-error text-error text-xs font-bold hover:bg-red-50 disabled:opacity-60">
-                  Decline
+                  {t('applications.decline')}
                 </button>
                 <button onClick={approve} disabled={busy} className="flex-1 py-3 rounded-xl bg-primary text-white text-xs font-bold hover:opacity-90 disabled:opacity-60">
-                  {busy ? 'Working…' : selected.status === 'rejected' ? 'Approve anyway' : 'Approve'}
+                  {busy ? t('applications.working') : selected.status === 'rejected' ? t('applications.approveAnyway') : t('teacherAttendance.approve')}
                 </button>
               </div>
             )}
 
             {canAct && declining && (
               <div className="space-y-2">
-                <label className="text-[11px] font-bold text-on-surface-variant">Reason for declining (the applicant will see this)</label>
+                <label className="text-[11px] font-bold text-on-surface-variant">{t('applications.declineReasonPrompt')}</label>
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
@@ -251,9 +259,9 @@ export default function Applications() {
                   className="w-full px-3 py-2 border border-outline-variant rounded-xl text-xs outline-none focus:ring-2 focus:ring-primary"
                 />
                 <div className="flex gap-3">
-                  <button onClick={() => { setDeclining(false); setActionError('') }} disabled={busy} className="flex-1 py-3 rounded-xl border border-outline-variant text-xs font-bold disabled:opacity-60">Back</button>
+                  <button onClick={() => { setDeclining(false); setActionError('') }} disabled={busy} className="flex-1 py-3 rounded-xl border border-outline-variant text-xs font-bold disabled:opacity-60">{t('common.back')}</button>
                   <button onClick={decline} disabled={busy} className="flex-1 py-3 rounded-xl bg-error text-white text-xs font-bold hover:opacity-90 disabled:opacity-60">
-                    {busy ? 'Working…' : 'Confirm decline'}
+                    {busy ? t('applications.working') : t('applications.confirmDecline')}
                   </button>
                 </div>
               </div>

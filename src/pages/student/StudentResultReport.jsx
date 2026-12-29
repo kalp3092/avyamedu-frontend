@@ -9,10 +9,12 @@ import PerformanceAreaChart from '../../components/charts/PerformanceAreaChart'
 import SubjectMasteryRadar from '../../components/charts/SubjectMasteryRadar'
 import TestResultsPieChart from '../../components/charts/TestResultsPieChart'
 import ScoreDistributionHistogram from '../../components/charts/ScoreDistributionHistogram'
+import { formatLocalizedDate } from '../../utils/dateFormat'
 
 export default function StudentResultReport() {
   const { user } = useAuth()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n?.language || 'en'
   const navigate = useNavigate()
 
   const [results, setResults] = useState([])
@@ -41,15 +43,7 @@ export default function StudentResultReport() {
     fetchResults()
   }, [user])
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return ''
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    } catch {
-      return dateStr
-    }
-  }
+  const formatDate = (dateStr) => formatLocalizedDate(dateStr, lang)
 
   // Calculate statistics
   const totalTests = results.length

@@ -182,7 +182,7 @@ const testShimsPlugin = {
             contents: `
               export function NotificationProvider({ children }) { return children; }
               export function useNotifications() {
-                return { unreadCount: 0, notifications: [], refreshUnread: () => {}, markAllRead: () => {} };
+                return { unreadCount: 0, notifications: [], refreshUnread: () => {}, refreshUnreadCount: () => {}, markAllRead: () => {} };
               }
             `,
           };
@@ -202,9 +202,15 @@ try {
       AdminDashboard: path.join(frontendRoot, 'src', 'pages', 'admin', 'AdminDashboard.jsx'),
       SettingsPage: path.join(frontendRoot, 'src', 'pages', 'shared', 'SettingsPage.jsx'),
       AdminSettings: path.join(frontendRoot, 'src', 'pages', 'admin', 'AdminSettings.jsx'),
+      SuperAdminSettings: path.join(frontendRoot, 'src', 'pages', 'superadmin', 'SuperAdminSettings.jsx'),
+      NotificationCenter: path.join(frontendRoot, 'src', 'pages', 'shared', 'NotificationCenter.jsx'),
       StudentDashboard: path.join(frontendRoot, 'src', 'pages', 'student', 'StudentDashboard.jsx'),
+      StudentAttendanceDetails: path.join(frontendRoot, 'src', 'pages', 'student', 'StudentAttendanceDetails.jsx'),
       TeacherDashboard: path.join(frontendRoot, 'src', 'pages', 'teacher', 'TeacherDashboard.jsx'),
       BottomNav: path.join(frontendRoot, 'src', 'components', 'layout', 'BottomNav.jsx'),
+      LanguageToggle: path.join(frontendRoot, 'src', 'components', 'common', 'LanguageToggle.jsx'),
+      notificationL10n: path.join(frontendRoot, 'src', 'utils', 'notificationL10n.js'),
+      dateFormat: path.join(frontendRoot, 'src', 'utils', 'dateFormat.js'),
     },
     outdir: tempDir,
     outExtension: { '.js': '.mjs' },

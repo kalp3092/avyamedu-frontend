@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
 import loginIllustration from '../../assets/login_illustration.png'
 import logo from '../../assets/logo.png'
 import Icon from '../../components/common/Icon'
 
 export default function LoginPage() {
+  const { t } = useTranslation()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -25,7 +27,7 @@ export default function LoginPage() {
       navigate(`/${user.role}/dashboard`, { replace: true })
     } catch (err) {
       const detail = err.response?.data?.detail || ''
-      setError(detail || 'Failed to sign in to the selected profile.')
+      setError(detail || t('auth.profileSignInFailed'))
     } finally {
       setLoading(false)
     }
@@ -48,7 +50,7 @@ export default function LoginPage() {
         navigate('/paused', { replace: true })
         return
       }
-      setError(detail || 'Invalid credentials. Please try again.')
+      setError(detail || t('auth.invalidCredentials'))
     } finally {
       setLoading(false)
     }
@@ -61,24 +63,21 @@ export default function LoginPage() {
         {/* Illustration — desktop only */}
         <div className="hidden lg:flex flex-col justify-center items-center bg-surface-container-low p-6 relative overflow-hidden">
           <div className="w-full max-w-sm flex flex-col items-center gap-3.5 relative z-10">
-            {/* Logo */}
             <div className="flex items-center gap-2 mb-1">
               <img src={logo} alt="Avyam Edu" className="h-36 w-36 object-contain" />
             </div>
-            
-            {/* Photo */}
+
             <div className="w-full h-64 bg-transparent rounded-3xl flex items-center justify-center overflow-hidden">
-              <img 
-                src={loginIllustration} 
-                alt="Avyam Edu Illustration" 
+              <img
+                src={loginIllustration}
+                alt="Avyam Edu"
                 className="w-full h-full object-contain"
               />
             </div>
-            
-            {/* Text */}
+
             <div className="text-center mt-1">
-              <h2 className="text-headline-lg font-semibold text-on-surface">Modern learning for the next generation.</h2>
-              <p className="text-body-md text-on-surface-variant mt-2">Empowering teachers and students.</p>
+              <h2 className="text-headline-lg font-semibold text-on-surface">{t('auth.heroTitle')}</h2>
+              <p className="text-body-md text-on-surface-variant mt-2">{t('auth.heroSubtitle')}</p>
             </div>
           </div>
           <div className="absolute -bottom-24 -right-24 w-64 h-64 bg-primary/5 rounded-full blur-3xl" />
@@ -87,7 +86,6 @@ export default function LoginPage() {
 
         {/* Form Section */}
         <div className="p-container-padding-mobile md:p-stack-lg lg:p-16 flex flex-col justify-center">
-          {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-2 mb-stack-lg">
             <img src={logo} alt="Avyam Edu" className="h-20 w-20 object-contain" />
           </div>
@@ -98,12 +96,10 @@ export default function LoginPage() {
             <div>
               <div className="mb-stack-lg">
                 <h1 className="text-headline-lg font-semibold text-on-surface">
-                  {hasNonStudent ? 'Choose Account Role' : 'Select Student'}
+                  {hasNonStudent ? t('auth.chooseAccountRole') : t('auth.selectStudent')}
                 </h1>
                 <p className="text-body-md text-on-surface-variant">
-                  {hasNonStudent
-                    ? 'Multiple roles are linked to these credentials. Select how you want to continue:'
-                    : 'Multiple students are registered under this mobile number. Choose which profile to open:'}
+                  {hasNonStudent ? t('auth.multipleRolesHint') : t('auth.multipleStudentsHint')}
                 </p>
               </div>
 
@@ -117,7 +113,7 @@ export default function LoginPage() {
               <div className="space-y-3 mb-6">
                 {siblingProfiles.map((p) => {
                   const role = p.role || 'student'
-                  const roleLabel = role === 'admin' ? 'Admin' : role === 'teacher' ? 'Teacher' : role === 'superadmin' ? 'Superadmin' : 'Student'
+                  const roleLabel = t(`roles.${role}`, { defaultValue: role })
                   const roleIcon = role === 'admin' ? 'admin_panel_settings' : role === 'teacher' ? 'school' : null
                   const badgeStyle = role === 'admin'
                     ? 'bg-emerald-500/10 text-emerald-700'
@@ -125,13 +121,13 @@ export default function LoginPage() {
                       ? 'bg-blue-500/10 text-blue-700'
                       : 'bg-primary/10 text-primary'
                   const subtitle = role === 'admin'
-                    ? (p.org_name || 'Organization Administration')
+                    ? (p.org_name || t('auth.orgAdministration'))
                     : role === 'teacher'
                       ? ([
                           Array.isArray(p.subjects) && p.subjects.length ? p.subjects.join(', ') : null,
                           Array.isArray(p.assigned_classes) && p.assigned_classes.length ? p.assigned_classes.join(', ') : null,
-                        ].filter(Boolean).join(' • ') || p.org_name || 'Faculty Portal')
-                      : `${p.grade ? `Class ${p.grade}${p.section ? '-' + p.section : ''}` : 'Student'}${p.roll_number ? ` • Roll ${p.roll_number}` : ''}`
+                        ].filter(Boolean).join(' • ') || p.org_name || t('settingsPage.facultyPortal'))
+                      : `${p.grade ? t('teacherAttendance.classLabel', { cls: `${p.grade}${p.section ? '-' + p.section : ''}` }) : t('roles.student')}${p.roll_number ? ` • ${t('auth.rollN', { roll: p.roll_number })}` : ''}`
 
                   return (
                   <button
@@ -173,123 +169,115 @@ export default function LoginPage() {
                 className="text-label-md text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <Icon name="arrow_back" className="text-sm" />
-                Back to sign in
+                {t('auth.backToSignIn')}
               </button>
             </div>
             )
           })() : (
             <>
               <div className="mb-stack-lg">
-                <h1 className="text-headline-lg font-semibold text-on-surface">Welcome back</h1>
-                <p className="text-body-md text-on-surface-variant">Please enter your details to sign in.</p>
+                <h1 className="text-headline-lg font-semibold text-on-surface">{t('auth.welcomeBack')}</h1>
+                <p className="text-body-md text-on-surface-variant">{t('auth.enterDetailsToSignIn')}</p>
               </div>
 
               <form className="space-y-stack-md" onSubmit={handleSubmit}>
+                <div className="space-y-base">
+                  <label className="text-label-md text-on-surface-variant ml-1" htmlFor="identifier">
+                    {t('auth.emailOrMobile')} <span className="text-error">*</span>
+                  </label>
+                  <div className="relative group">
+                    <Icon name="person" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
+                    <input
+                      id="identifier"
+                      type="text"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder={t('auth.emailOrMobilePlaceholder')}
+                      required
+                      className="w-full pl-12 pr-4 py-4 bg-transparent border border-outline-variant rounded-xl text-body-md focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all placeholder:text-outline/50"
+                    />
+                  </div>
+                </div>
 
+                <div className="space-y-base">
+                  <label className="text-label-md text-on-surface-variant ml-1" htmlFor="password">
+                    {t('adminManagement.password')} <span className="text-error">*</span>
+                  </label>
+                  <div className="relative group">
+                    <Icon name="lock" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
+                    <input
+                      id="password"
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      className="w-full pl-12 pr-12 py-4 bg-transparent border border-outline-variant rounded-xl text-body-md focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all placeholder:text-outline/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
+                    >
+                      <Icon name={showPassword ? 'visibility_off' : 'visibility'} />
+                    </button>
+                  </div>
+                </div>
 
-            {/* Email / Mobile */}
-            <div className="space-y-base">
-              <label className="text-label-md text-on-surface-variant ml-1" htmlFor="identifier">
-                Email or Mobile <span className="text-error">*</span>
-              </label>
-              <div className="relative group">
-                <Icon name="person" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
-                <input
-                  id="identifier"
-                  type="text"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Enter your email or mobile"
-                  required
-                  className="w-full pl-12 pr-4 py-4 bg-transparent border border-outline-variant rounded-xl text-body-md focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all placeholder:text-outline/50"
-                />
-              </div>
-            </div>
+                <div className="flex items-center justify-between py-base">
+                  <label className="flex items-center gap-2 cursor-pointer group">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-5 h-5 rounded border-outline-variant text-primary focus:ring-primary focus:ring-offset-0"
+                    />
+                    <span className="text-label-md text-on-surface-variant group-hover:text-on-surface transition-colors">{t('auth.rememberMe')}</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/forgot-password')}
+                    className="text-label-md text-primary font-bold hover:underline cursor-pointer"
+                  >
+                    {t('auth.forgotPasswordLink')}
+                  </button>
+                </div>
 
-            {/* Password */}
-            <div className="space-y-base">
-              <label className="text-label-md text-on-surface-variant ml-1" htmlFor="password">
-                Password <span className="text-error">*</span>
-              </label>
-              <div className="relative group">
-                <Icon name="lock" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="w-full pl-12 pr-12 py-4 bg-transparent border border-outline-variant rounded-xl text-body-md focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all placeholder:text-outline/50"
-                />
+                {error && (
+                  <div className="flex items-center gap-2 p-3 bg-error-container rounded-xl">
+                    <Icon name="error" className="text-error text-sm" />
+                    <span className="text-label-md text-error">{error}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full bg-primary text-on-primary py-4 rounded-xl text-title-lg font-bold shadow-lg hover:bg-primary-container active:scale-[0.98] transition-all flex items-center justify-center gap-2 mt-stack-md disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {loading ? (
+                    <Icon name="progress_activity" className="animate-spin" />
+                  ) : (
+                    <>
+                      <span>{t('auth.loginButton')}</span>
+                      <Icon name="arrow_forward" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <p className="text-center text-label-md text-on-surface-variant mt-4">
+                {t('auth.noAccount')}{' '}
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface transition-colors"
+                  onClick={() => navigate('/signup')}
+                  className="text-primary font-bold hover:underline cursor-pointer"
                 >
-                  <Icon name={showPassword ? 'visibility_off' : 'visibility'} />
+                  {t('auth.signUp')}
                 </button>
-              </div>
-            </div>
-
-            {/* Remember + Forgot */}
-            <div className="flex items-center justify-between py-base">
-              <label className="flex items-center gap-2 cursor-pointer group">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-5 h-5 rounded border-outline-variant text-primary focus:ring-primary focus:ring-offset-0"
-                />
-                <span className="text-label-md text-on-surface-variant group-hover:text-on-surface transition-colors">Remember me</span>
-              </label>
-              <button 
-                type="button" 
-                onClick={() => navigate('/forgot-password')}
-                className="text-label-md text-primary font-bold hover:underline cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </div>
-
-            {/* Error */}
-            {error && (
-              <div className="flex items-center gap-2 p-3 bg-error-container rounded-xl">
-                <Icon name="error" className="text-error text-sm" />
-                <span className="text-label-md text-error">{error}</span>
-              </div>
-            )}
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-primary text-on-primary py-4 rounded-xl text-title-lg font-bold shadow-lg hover:bg-primary-container active:scale-[0.98] transition-all flex items-center justify-center gap-2 mt-stack-md disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {loading ? (
-                <Icon name="progress_activity" className="animate-spin" />
-              ) : (
-                <>
-                  <span>Login</span>
-                  <Icon name="arrow_forward" />
-                </>
-              )}
-            </button>
-
-          </form>
-
-          <p className="text-center text-label-md text-on-surface-variant mt-4">
-            No account?{' '}
-            <button
-              type="button"
-              onClick={() => navigate('/signup')}
-              className="text-primary font-bold hover:underline cursor-pointer"
-            >
-              Sign up
-            </button>
-          </p>
-          </>
-        )}
+              </p>
+            </>
+          )}
         </div>
       </main>
     </div>

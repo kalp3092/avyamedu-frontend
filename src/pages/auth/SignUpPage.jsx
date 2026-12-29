@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import api from '../../api/axios'
 import logo from '../../assets/logo.png'
 import Icon from '../../components/common/Icon'
@@ -25,6 +26,7 @@ const EMPTY = {
 }
 
 export default function SignUpPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [form, setForm] = useState(EMPTY)
   const [agree, setAgree] = useState(false)
@@ -39,18 +41,24 @@ export default function SignUpPage() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
-    if (form.password.length < 8) return setError('Password must be at least 8 characters.')
-    if (form.password !== form.confirm) return setError('Passwords do not match.')
-    if (!agree) return setError('Please accept the terms to continue.')
+    if (form.password.length < 8) return setError(t('settingsPage.passwordMinLength'))
+    if (form.password !== form.confirm) return setError(t('settingsPage.passwordsDoNotMatch'))
+    if (!agree) return setError(t('auth.acceptTermsRequired'))
 
     setLoading(true)
     try {
-      const { confirm, ...payload } = form
+      const payload = { ...form }
+      delete payload.confirm
       const { data } = await api.post('/auth/apply', payload)
       setDone(data)
     } catch (err) {
       const d = err.response?.data
-      setError(d?.error || d?.detail || d?.message || (err.response ? `Request failed (${err.response.status})` : `Network error: ${err.message || 'could not reach server.'}`))
+      setError(
+        d?.error ||
+        d?.detail ||
+        d?.message ||
+        (err.response ? t('auth.requestFailedStatus', { status: err.response.status }) : t('auth.networkError', { message: err.message || '' }))
+      )
     } finally {
       setLoading(false)
     }
@@ -63,24 +71,24 @@ export default function SignUpPage() {
           <div className="mx-auto w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
             <Icon name="check_circle" className="text-primary text-4xl" />
           </div>
-          <h1 className="text-headline-lg font-semibold text-on-surface">Application submitted</h1>
+          <h1 className="text-headline-lg font-semibold text-on-surface">{t('auth.applicationSubmitted')}</h1>
           <p className="text-body-md text-on-surface-variant">
-            Your application was successful. Our team will review it and get back to you at{' '}
-            <b className="text-on-surface">{done.email || form.email}</b> once it is approved.
+            {t('auth.applicationSuccessDesc')}{' '}
+            <b className="text-on-surface">{done.email || form.email}</b>
           </p>
           {done.reference && (
             <div className="inline-block px-4 py-2 rounded-xl bg-surface-container-low text-label-md text-on-surface-variant">
-              Reference: <b className="text-on-surface tracking-wider">{done.reference}</b>
+              {t('applications.reference')}: <b className="text-on-surface tracking-wider">{done.reference}</b>
             </div>
           )}
           <p className="text-label-md text-outline">
-            You can sign in with the email and password you just set after approval. Until then, signing in will show your application status.
+            {t('auth.afterApprovalHint')}
           </p>
           <button
             onClick={() => navigate('/login', { replace: true })}
             className="w-full bg-primary text-on-primary py-4 rounded-xl text-title-lg font-bold shadow-lg hover:bg-primary-container active:scale-[0.98] transition-all"
           >
-            Back to sign in
+            {t('auth.backToSignIn')}
           </button>
         </main>
       </div>
@@ -93,13 +101,12 @@ export default function SignUpPage() {
         <div className="flex items-center gap-3 mb-stack-lg">
           <img src={logo} alt="Avyam Edu" className="h-14 w-14 object-contain" />
           <div>
-            <h1 className="text-headline-lg font-semibold text-on-surface">Apply for access</h1>
-            <p className="text-body-md text-on-surface-variant">Register your school or institute. We will review and approve it.</p>
+            <h1 className="text-headline-lg font-semibold text-on-surface">{t('auth.applyForAccess')}</h1>
+            <p className="text-body-md text-on-surface-variant">{t('auth.applyForAccessSubtitle')}</p>
           </div>
         </div>
 
         <form className="space-y-stack-md" onSubmit={handleSubmit} autoComplete="off">
-          {/* Hidden trap field — real people never see or fill this */}
           <input
             type="text"
             tabIndex={-1}
@@ -110,50 +117,50 @@ export default function SignUpPage() {
             style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }}
           />
 
-          <Field label="Organization name" required>
-            <input className={INPUT} value={form.org_name} onChange={set('org_name')} placeholder="e.g. Sunrise Public School" required maxLength={120} />
+          <Field label={t('organizations.orgNameLabel')} required>
+            <input className={INPUT} value={form.org_name} onChange={set('org_name')} placeholder={t('organizations.orgNamePlaceholder')} required maxLength={120} />
           </Field>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Owner / applicant name" required>
-              <input className={INPUT} value={form.owner_name} onChange={set('owner_name')} placeholder="Full name" required maxLength={100} />
+            <Field label={t('auth.ownerApplicantName')} required>
+              <input className={INPUT} value={form.owner_name} onChange={set('owner_name')} placeholder={t('organizations.fullNamePlaceholder')} required maxLength={100} />
             </Field>
-            <Field label="Phone number" required>
+            <Field label={t('settingsPage.phoneNumber')} required>
               <input className={INPUT} value={form.owner_phone} onChange={set('owner_phone')} placeholder="+91 98765 43210" required maxLength={20} />
             </Field>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Email" required>
+            <Field label={t('userManagement.email')} required>
               <input type="email" className={INPUT} value={form.email} onChange={set('email')} placeholder="you@school.com" required maxLength={150} />
             </Field>
-            <Field label="Website (optional)">
+            <Field label={t('auth.websiteOptional')}>
               <input className={INPUT} value={form.website_url} onChange={set('website_url')} placeholder="https://www.school.com" maxLength={200} />
             </Field>
           </div>
 
-          <Field label="Address" required>
-            <textarea className={INPUT} rows={2} value={form.address} onChange={set('address')} placeholder="Street, area" required maxLength={300} />
+          <Field label={t('applications.address')} required>
+            <textarea className={INPUT} rows={2} value={form.address} onChange={set('address')} placeholder={t('auth.addressPlaceholder')} required maxLength={300} />
           </Field>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="City" required>
+            <Field label={t('organizations.city')} required>
               <input className={INPUT} value={form.city} onChange={set('city')} required maxLength={80} />
             </Field>
-            <Field label="State" required>
+            <Field label={t('organizations.state')} required>
               <input className={INPUT} value={form.state} onChange={set('state')} required maxLength={80} />
             </Field>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Password" required>
+            <Field label={t('adminManagement.password')} required>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   className={`${INPUT} pr-12`}
                   value={form.password}
                   onChange={set('password')}
-                  placeholder="At least 8 characters"
+                  placeholder={t('settingsPage.newPasswordPlaceholder')}
                   required
                   maxLength={100}
                 />
@@ -162,7 +169,7 @@ export default function SignUpPage() {
                 </button>
               </div>
             </Field>
-            <Field label="Confirm password" required>
+            <Field label={t('settingsPage.confirmPassword')} required>
               <input type={showPassword ? 'text' : 'password'} className={INPUT} value={form.confirm} onChange={set('confirm')} required maxLength={100} />
             </Field>
           </div>
@@ -170,13 +177,13 @@ export default function SignUpPage() {
           <label className="flex items-start gap-2 cursor-pointer">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 w-5 h-5 rounded border-outline-variant text-primary focus:ring-primary focus:ring-offset-0" />
             <span className="text-label-md text-on-surface-variant">
-              I confirm the details are correct and agree to the{' '}
+              {t('auth.confirmAndAgree')}{' '}
               <button
                 type="button"
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPolicyOpen(true) }}
                 className="text-primary font-bold underline hover:opacity-80"
               >
-                Privacy Policy
+                {t('settingsPage.privacyPolicy')}
               </button>
               .
             </span>
@@ -194,13 +201,13 @@ export default function SignUpPage() {
             disabled={loading}
             className="w-full bg-primary text-on-primary py-4 rounded-xl text-title-lg font-bold shadow-lg hover:bg-primary-container active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {loading ? <Icon name="progress_activity" className="animate-spin" /> : <span>Submit application</span>}
+            {loading ? <Icon name="progress_activity" className="animate-spin" /> : <span>{t('auth.submitApplication')}</span>}
           </button>
 
           <p className="text-center text-label-md text-on-surface-variant">
-            Already have an account?{' '}
+            {t('auth.alreadyHaveAccount')}{' '}
             <button type="button" onClick={() => navigate('/login')} className="text-primary font-bold hover:underline">
-              Sign in
+              {t('auth.signInLink')}
             </button>
           </p>
         </form>

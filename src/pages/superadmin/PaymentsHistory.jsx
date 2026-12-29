@@ -3,9 +3,11 @@ import { useTranslation } from 'react-i18next'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import api from '../../api/axios'
 import Icon from '../../components/common/Icon'
+import { getDateLocale } from '../../utils/dateFormat'
 
 export default function PaymentsHistory() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const [payments, setPayments] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -145,10 +147,10 @@ export default function PaymentsHistory() {
                     <tr key={payment.id} className="hover:bg-surface-container-low transition-colors">
                       <td className="p-4 text-xs font-bold text-primary">{payment.invoice_number}</td>
                       <td className="p-4 text-xs text-on-surface font-bold">{payment.student_name}</td>
-                      <td className="p-4 text-xs text-on-surface font-bold">₹{payment.amount.toLocaleString()}</td>
+                      <td className="p-4 text-xs text-on-surface font-bold">₹{payment.amount.toLocaleString(locale)}</td>
                       <td className="p-4 text-xs text-on-surface-variant font-semibold">{formatPaymentMethod(payment.method)}</td>
                       <td className="p-4 text-xs text-outline font-semibold">
-                        {new Date(payment.date).toLocaleDateString('en-IN', {
+                        {new Date(payment.date).toLocaleDateString(locale, {
                           day: '2-digit',
                           month: 'short',
                           year: 'numeric'

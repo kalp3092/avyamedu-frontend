@@ -10,6 +10,7 @@ import {
   ReferenceLine
 } from 'recharts';
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function PerformanceAreaChart({
   trendData,
@@ -18,27 +19,30 @@ export default function PerformanceAreaChart({
   showTopper = true,
   showTarget = true,
   targetValue = 75,
-  personalLabel = 'Your Score',
-  classAvgLabel = 'Class Average',
-  topperLabel = 'Class Topper'
+  personalLabel,
+  classAvgLabel,
+  topperLabel
 }) {
-  // trendData: [{ test_title: 'Test 1', personal: 85, class_average: 72, topper: 95 }, ...]
-  
+  const { t } = useTranslation();
+  const resolvedPersonal = personalLabel || t('charts.yourScore');
+  const resolvedClassAvg = classAvgLabel || t('academicsHub.classAverage');
+  const resolvedTopper = topperLabel || t('charts.classTopper');
+
   const data = useMemo(() => {
     if (!trendData || trendData.length === 0) return [];
     return trendData.map((d, idx) => ({
-      name: d.test_title || `Test ${idx + 1}`,
+      name: d.test_title || t('common.testN', { n: idx + 1 }),
       personal: d.personal || 0,
       class_average: d.class_average || 0,
       topper: d.topper || 0,
       index: idx
     }));
-  }, [trendData]);
+  }, [trendData, t]);
 
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-64 text-on-surface-variant font-semibold">
-        No performance data available
+        {t('charts.noPerformanceData')}
       </div>
     );
   }
@@ -79,23 +83,23 @@ export default function PerformanceAreaChart({
               <stop offset="95%" stopColor="#F59E0B" stopOpacity={0}/>
             </linearGradient>
           </defs>
-          
-          <CartesianGrid 
-            strokeDasharray="3 3" 
-            stroke="#E2E8F0" 
+
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke="#E2E8F0"
             vertical={false}
             horizontal={true}
           />
-          
-          <XAxis 
-            dataKey="name" 
+
+          <XAxis
+            dataKey="name"
             tick={{ fontSize: 10, fill: '#94A3B8', fontWeight: 500 }}
             axisLine={{ stroke: '#E2E8F0' }}
             tickLine={false}
             interval={0}
           />
-          
-          <YAxis 
+
+          <YAxis
             domain={[0, 100]}
             tick={{ fontSize: 10, fill: '#94A3B8' }}
             axisLine={false}
@@ -103,15 +107,15 @@ export default function PerformanceAreaChart({
             tickCount={5}
             tickFormatter={(value) => `${value}%`}
           />
-          
+
           {showTarget && (
-            <ReferenceLine 
-              y={targetValue} 
-              stroke="#10B981" 
-              strokeDasharray="4 4" 
+            <ReferenceLine
+              y={targetValue}
+              stroke="#10B981"
+              strokeDasharray="4 4"
               strokeWidth={1.5}
               label={{
-                value: `Target (${targetValue}%)`,
+                value: t('charts.targetPct', { pct: targetValue }),
                 position: 'insideTopRight',
                 fill: '#10B981',
                 fontSize: 10,
@@ -120,23 +124,23 @@ export default function PerformanceAreaChart({
               }}
             />
           )}
-          
+
           <Tooltip content={<CustomTooltip />} />
-          
-          <Legend 
-            layout="horizontal" 
-            align="center" 
+
+          <Legend
+            layout="horizontal"
+            align="center"
             verticalAlign="top"
             iconType="circle"
             iconSize={8}
             wrapperStyle={{ paddingBottom: 10 }}
           />
-          
+
           {showTopper && (
             <Area
               type="monotone"
               dataKey="topper"
-              name={topperLabel}
+              name={resolvedTopper}
               stroke="#F59E0B"
               fill="url(#colorTopper)"
               strokeWidth={2}
@@ -144,12 +148,12 @@ export default function PerformanceAreaChart({
               fillOpacity={1}
             />
           )}
-          
+
           {showClassAvg && (
             <Area
               type="monotone"
               dataKey="class_average"
-              name={classAvgLabel}
+              name={resolvedClassAvg}
               stroke="#64748B"
               fill="url(#colorClassAvg)"
               strokeWidth={2}
@@ -157,11 +161,11 @@ export default function PerformanceAreaChart({
               fillOpacity={1}
             />
           )}
-          
+
           <Area
             type="monotone"
             dataKey="personal"
-            name={personalLabel}
+            name={resolvedPersonal}
             stroke="#3525CD"
             fill="url(#colorPersonal)"
             strokeWidth={3}

@@ -9,6 +9,7 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const METRIC_COLORS = {
   adoption: '#3525CD',
@@ -18,35 +19,27 @@ const METRIC_COLORS = {
   retention: '#EC4899'
 };
 
-const METRIC_LABELS = {
-  adoption: 'Platform Adoption',
-  attendance: 'Attendance Rate',
-  performance: 'Academic Performance',
-  engagement: 'User Engagement',
-  retention: 'Retention Rate'
-};
-
-export default function SystemHealthRadar({ 
-  metrics, 
+export default function SystemHealthRadar({
+  metrics,
   size = 300,
-  showLegend = true 
+  showLegend = true
 }) {
-  // metrics: { adoption: 75, attendance: 82, performance: 68, engagement: 71, retention: 79 }
-  
+  const { t } = useTranslation();
+
   const data = useMemo(() => {
     if (!metrics) return [];
     return Object.entries(metrics).map(([key, value]) => ({
-      metric: METRIC_LABELS[key] || key,
+      metric: t(`charts.healthMetrics.${key}`, { defaultValue: key }),
       value: value || 0,
       key,
       color: METRIC_COLORS[key] || '#64748B'
     }));
-  }, [metrics]);
+  }, [metrics, t]);
 
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-64 text-on-surface-variant font-semibold">
-        No system metrics available
+        {t('charts.noSystemMetrics')}
       </div>
     );
   }
@@ -89,7 +82,7 @@ export default function SystemHealthRadar({
             wrapperStyle={{ paddingRight: 20 }}
           />}
           <Radar
-            name="Current"
+            name={t('charts.current')}
             dataKey="value"
             stroke="#3525CD"
             fill="#3525CD"
@@ -99,9 +92,8 @@ export default function SystemHealthRadar({
               <circle key={index} cx={cx} cy={cy} r={4} fill={payload.color} stroke="#fff" strokeWidth={1.5} />
             )}
           />
-          {/* Target reference at 80% */}
           <Radar
-            name="Target (80%)"
+            name={t('charts.targetPct', { pct: 80 })}
             dataKey="value"
             stroke="#10B981"
             strokeDasharray="4 4"
@@ -124,10 +116,10 @@ export default function SystemHealthRadar({
           ))}
         </div>
       )}
-      
+
       <div className="mt-4 text-center">
         <p className="text-xs text-on-surface-variant font-semibold">
-          Overall Health: <span className="text-primary font-bold">
+          {t('charts.overallHealth')} <span className="text-primary font-bold">
             {Math.round(data.reduce((sum, d) => sum + d.value, 0) / data.length)}%
           </span>
         </p>

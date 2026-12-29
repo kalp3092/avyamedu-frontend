@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   BarChart,
   Bar,
@@ -16,8 +17,8 @@ const COLORS = {
 
 function CustomTooltip({ active, payload }) {
   if (active && payload && payload.length) {
-    const { name, value } = payload[0].payload;
-    const c = COLORS[name] || COLORS.Present;
+    const { name, value, key } = payload[0].payload;
+    const c = COLORS[key] || COLORS.Present;
     return (
       <div
         style={{
@@ -65,10 +66,11 @@ function CustomLabel({ x, y, width, value, index }) {
 }
 
 export default function AttendanceCountBars({ present, total, height = 160 }) {
+  const { t } = useTranslation();
   const absent = Math.max(0, total - present);
   const data = [
-    { name: 'Present', value: present },
-    { name: 'Absent',  value: absent  },
+    { key: 'Present', name: t('common.statusPresent'), value: present },
+    { key: 'Absent',  name: t('common.statusAbsent'),  value: absent  },
   ];
 
   return (

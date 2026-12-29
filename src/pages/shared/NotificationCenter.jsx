@@ -1,13 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import LanguageToggle from '../../components/common/LanguageToggle'
+import { useAuth } from '../../context/AuthContext'
 import { useNotifications } from '../../context/NotificationContext'
+import { formatLocalizedDateTime, parseDateInput } from '../../utils/dateFormat'
+import { resolveNotificationContent } from '../../utils/notificationL10n'
 
 export default function NotificationCenter() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const { user } = useAuth() || {}
+  const tRef = useRef(t)
+  tRef.current = t
+  const lang = user?.preferred_language || i18n?.language || 'en'
   const navigate = useNavigate()
   const { refreshUnreadCount } = useNotifications()
   const [notifications, setNotifications] = useState([])
@@ -18,21 +26,24 @@ export default function NotificationCenter() {
 
   const [latestAnnouncement, setLatestAnnouncement] = useState(null)
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
       setLoading(true)
-      const res = await api.get('/notifications')
+      const res = await api.get('/notifications', { params: { lang } })
       setNotifications(res.data || [])
     } catch (err) {
       console.error('Failed to load notifications:', err)
-      setError(t('notificationCenter.failedToFetch'))
+      setError(tRef.current('notificationCenter.failedToFetch'))
     } finally {
       setLoading(false)
     }
-  }
+  }, [lang])
 
   useEffect(() => {
     fetchNotifications()
+  }, [fetchNotifications])
+
+  useEffect(() => {
     async function fetchLatestAnnouncement() {
       try {
         const res = await api.get('/announcements')
@@ -60,6 +71,7 @@ export default function NotificationCenter() {
     try {
       await api.delete('/notifications')
       setNotifications([])
+      refreshUnreadCount()
     } catch (err) {
       console.error('Failed to delete all notifications:', err)
     } finally {
@@ -70,9 +82,7 @@ export default function NotificationCenter() {
 
   const handleMarkAllRead = async () => {
     try {
-      // Mark mock ones read locally
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })))
-      // Mark database ones read
       await api.post('/notifications/read-all')
       fetchNotifications()
       refreshUnreadCount()
@@ -83,7 +93,6 @@ export default function NotificationCenter() {
 
   const allNotifs = notifications
 
-  // Categorize notifications
   const categorizeNotifs = () => {
     const today = []
     const yesterday = []
@@ -93,7 +102,8 @@ export default function NotificationCenter() {
     const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toDateString()
 
     allNotifs.forEach(n => {
-      const d = new Date(n.created_at).toDateString()
+      const parsed = parseDateInput(n.created_at)
+      const d = parsed ? parsed.toDateString() : ''
       if (d === todayDate) {
         today.push(n)
       } else if (d === yesterdayDate) {
@@ -109,17 +119,8 @@ export default function NotificationCenter() {
   const { today, yesterday, earlier } = categorizeNotifs()
   const newUpdatesCount = allNotifs.filter(n => !n.is_read).length
 
-  // Always shows the exact date + time together, regardless of which
-  // Today/Yesterday/Earlier bucket the notification falls into.
-  const formatDateTime = (isoString) => {
-    const d = new Date(isoString)
-    if (isNaN(d.getTime())) return ''
-    const datePart = d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-    const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    return `${datePart}, ${timePart}`
-  }
+  const formatDateTime = (isoString) => formatLocalizedDateTime(isoString, lang)
 
-  // Get icon and color dynamically for db notification
   const getNotifMeta = (type) => {
     switch (type) {
       case 'result':
@@ -134,19 +135,62 @@ export default function NotificationCenter() {
         return { icon: 'campaign', color: 'text-on-surface-variant bg-surface-container-highest' }
       case 'leave':
         return { icon: 'event_available', color: 'text-tertiary bg-tertiary-fixed' }
+      case 'complaint':
+        return { icon: 'report_problem', color: 'text-amber-700 bg-amber-100' }
+      case 'attendance':
+        return { icon: 'calendar_today', color: 'text-primary bg-primary-container/10' }
       default:
         return { icon: 'notifications', color: 'text-primary bg-primary-container/10' }
     }
   }
 
+  const renderNotifCard = (n, variant = 'today') => {
+    const meta = n.icon ? n : { ...n, ...getNotifMeta(n.type) }
+    const { title, message } = resolveNotificationContent(n, lang)
+    const isEarlier = variant === 'earlier'
+    const isYesterday = variant === 'yesterday'
+
+    return (
+      <div
+        key={n.id}
+        onClick={() => handleMarkRead(n.id)}
+        className={`group relative border p-4 rounded-2xl transition-all flex items-start gap-4 cursor-pointer ${
+          isEarlier
+            ? 'bg-surface-container border-outline-variant/30 opacity-75 hover:opacity-90'
+            : isYesterday
+              ? `border-outline-variant/35 hover:shadow-sm ${n.is_read ? 'bg-surface-container opacity-85' : 'bg-surface-container-lowest font-semibold border-primary/25'}`
+              : `border-outline-variant shadow-sm hover:shadow-md ${n.is_read ? 'bg-surface-container-lowest opacity-85' : 'bg-surface-container-lowest font-semibold border-primary/20'}`
+        }`}
+      >
+        {!n.is_read && !isEarlier && (
+          <div className="absolute top-4 right-4 h-2.5 w-2.5 rounded-full bg-primary ring-4 ring-primary-container/20"></div>
+        )}
+        <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${meta.color}`}>
+          <Icon name={meta.icon} className="text-lg" />
+        </div>
+        <div className="flex-grow min-w-0 pr-4">
+          <div className="flex justify-between items-start gap-2 mb-0.5">
+            <h4 className="font-bold text-sm text-on-surface break-words">{title}</h4>
+            <span className="text-[10px] text-on-surface-variant whitespace-nowrap font-medium ml-2">{formatDateTime(n.created_at)}</span>
+          </div>
+          <p className={`text-xs leading-relaxed font-normal whitespace-pre-line break-words ${
+            isEarlier || isYesterday ? 'text-on-surface-variant/80' : 'text-on-surface-variant'
+          }`}>
+            {message}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <DashboardLayout>
       <div className="space-y-stack-lg mt-stack-md pb-24 max-w-3xl mx-auto">
-        
+
         {/* Header Navigation controls */}
         <section className="flex items-center justify-between pb-2 border-b border-outline-variant/20">
           <div className="flex items-center gap-stack-sm">
-            <button 
+            <button
               onClick={() => navigate(-1)}
               className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface hover:bg-surface-container-low transition-colors active:scale-95 duration-150"
             >
@@ -154,14 +198,18 @@ export default function NotificationCenter() {
             </button>
             <h2 className="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold">{t('notificationCenter.title')}</h2>
           </div>
-          <button
-            onClick={() => setShowDeleteConfirm(true)}
-            disabled={allNotifs.length === 0}
-            title={t('notificationCenter.deleteAllTitle')}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-error hover:bg-error-container/20 transition-colors active:scale-95 duration-150 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-          >
-            <Icon name="delete" className="text-xl" />
-          </button>
+          <div className="flex items-center gap-2">
+            <LanguageToggle />
+            <button
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={allNotifs.length === 0}
+              title={t('notificationCenter.deleteAllTitle')}
+              aria-label={t('notificationCenter.deleteAllTitle')}
+              className="w-10 h-10 flex items-center justify-center rounded-full text-error hover:bg-error-container/20 transition-colors active:scale-95 duration-150 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+            >
+              <Icon name="delete" className="text-xl" />
+            </button>
+          </div>
         </section>
 
         {showDeleteConfirm && (
@@ -224,32 +272,7 @@ export default function NotificationCenter() {
           <section className="space-y-stack-md">
             <h3 className="font-title-lg text-sm text-on-surface border-b border-outline-variant/15 pb-2 font-bold uppercase tracking-wider">{t('notificationCenter.today')}</h3>
             <div className="grid gap-stack-sm">
-              {today.map((n) => {
-                const meta = n.icon ? n : { ...n, ...getNotifMeta(n.type) }
-                return (
-                  <div 
-                    key={n.id}
-                    onClick={() => handleMarkRead(n.id)}
-                    className={`group relative border border-outline-variant p-4 rounded-2xl shadow-sm hover:shadow-md transition-all flex items-start gap-4 cursor-pointer ${
-                      n.is_read ? 'bg-surface-container-lowest opacity-85' : 'bg-surface-container-lowest font-semibold border-primary/20'
-                    }`}
-                  >
-                    {!n.is_read && (
-                      <div className="absolute top-4 right-4 h-2.5 w-2.5 rounded-full bg-primary ring-4 ring-primary-container/20"></div>
-                    )}
-                    <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${meta.color}`}>
-                      <Icon name={meta.icon} className="text-lg" />
-                    </div>
-                    <div className="flex-grow min-w-0 pr-4">
-                      <div className="flex justify-between items-start mb-0.5">
-                        <h4 className="font-bold text-sm text-on-surface truncate">{n.title}</h4>
-                        <span className="text-[10px] text-on-surface-variant whitespace-nowrap font-medium ml-2">{formatDateTime(n.created_at)}</span>
-                      </div>
-                      <p className="text-xs text-on-surface-variant leading-relaxed font-normal">{n.message}</p>
-                    </div>
-                  </div>
-                )
-              })}
+              {today.map((n) => renderNotifCard(n, 'today'))}
             </div>
           </section>
         )}
@@ -259,32 +282,7 @@ export default function NotificationCenter() {
           <section className="space-y-stack-md mt-6">
             <h3 className="font-title-lg text-sm text-on-surface border-b border-outline-variant/15 pb-2 font-bold uppercase tracking-wider">{t('notificationCenter.yesterday')}</h3>
             <div className="grid gap-stack-sm">
-              {yesterday.map((n) => {
-                const meta = n.icon ? n : { ...n, ...getNotifMeta(n.type) }
-                return (
-                  <div 
-                    key={n.id}
-                    onClick={() => handleMarkRead(n.id)}
-                    className={`border border-outline-variant/35 p-4 rounded-2xl transition-all flex items-start gap-4 cursor-pointer hover:shadow-sm ${
-                      n.is_read ? 'bg-surface-container opacity-85' : 'bg-surface-container-lowest font-semibold border-primary/25'
-                    }`}
-                  >
-                    {!n.is_read && (
-                      <div className="absolute top-4 right-4 h-2.5 w-2.5 rounded-full bg-primary ring-4 ring-primary-container/20"></div>
-                    )}
-                    <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${meta.color}`}>
-                      <Icon name={meta.icon} className="text-lg" />
-                    </div>
-                    <div className="flex-grow min-w-0 pr-2">
-                      <div className="flex justify-between items-start mb-0.5">
-                        <h4 className="font-bold text-sm text-on-surface truncate">{n.title}</h4>
-                        <span className="text-[10px] text-on-surface-variant whitespace-nowrap font-medium ml-2">{formatDateTime(n.created_at)}</span>
-                      </div>
-                      <p className="text-xs text-on-surface-variant/80 leading-relaxed font-normal">{n.message}</p>
-                    </div>
-                  </div>
-                )
-              })}
+              {yesterday.map((n) => renderNotifCard(n, 'yesterday'))}
             </div>
           </section>
         )}
@@ -294,32 +292,12 @@ export default function NotificationCenter() {
           <section className="space-y-stack-md mt-6">
             <h3 className="font-title-lg text-sm text-on-surface border-b border-outline-variant/15 pb-2 font-bold uppercase tracking-wider">{t('notificationCenter.earlier')}</h3>
             <div className="grid gap-stack-sm">
-              {earlier.map((n) => {
-                const meta = n.icon ? n : { ...n, ...getNotifMeta(n.type) }
-                return (
-                  <div 
-                    key={n.id}
-                    onClick={() => handleMarkRead(n.id)}
-                    className="bg-surface-container border border-outline-variant/30 p-4 rounded-2xl transition-all flex items-start gap-4 opacity-75 cursor-pointer hover:opacity-90"
-                  >
-                    <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${meta.color}`}>
-                      <Icon name={meta.icon} className="text-lg" />
-                    </div>
-                    <div className="flex-grow min-w-0">
-                      <div className="flex justify-between items-start mb-0.5">
-                        <h4 className="font-bold text-sm text-on-surface truncate">{n.title}</h4>
-                        <span className="text-[10px] text-on-surface-variant whitespace-nowrap font-medium ml-2">{formatDateTime(n.created_at)}</span>
-                      </div>
-                      <p className="text-xs text-on-surface-variant/80 leading-relaxed font-normal">{n.message}</p>
-                    </div>
-                  </div>
-                )
-              })}
+              {earlier.map((n) => renderNotifCard(n, 'earlier'))}
             </div>
           </section>
         )}
 
-        {/* Latest Announcement Card — real, from the most recent school announcement */}
+        {/* Latest Announcement Card */}
         {latestAnnouncement && (
           <section className="mt-8">
             <div className="relative overflow-hidden rounded-3xl bg-primary-container p-6 text-on-primary-container shadow-md">
@@ -333,7 +311,7 @@ export default function NotificationCenter() {
                 <h3 className="font-headline-lg-mobile text-lg leading-tight font-bold">
                   {latestAnnouncement.title}
                 </h3>
-                <p className="text-xs max-w-[85%] opacity-90 leading-relaxed line-clamp-3">
+                <p className="text-xs max-w-[85%] opacity-90 leading-relaxed whitespace-pre-line">
                   {latestAnnouncement.content}
                 </p>
               </div>

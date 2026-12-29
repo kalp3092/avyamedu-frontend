@@ -178,3 +178,24 @@ export function formatComplaintLine(rawLine, isGu = false) {
   }
   return rawLine
 }
+
+export function formatComplaintType(rawType, isGu = false) {
+  if (!rawType) return ''
+  if (!isGu) return rawType
+  const trimmed = String(rawType).trim()
+  for (const cat of COMPLAINT_CATEGORIES) {
+    if (trimmed === cat.titleEn || trimmed === cat.titleGu) {
+      return cat.titleGu
+    }
+  }
+  if (trimmed === CUSTOM_COMPLAINT_TITLE_EN || trimmed === CUSTOM_COMPLAINT_TITLE_GU) {
+    return CUSTOM_COMPLAINT_TITLE_GU
+  }
+  if (trimmed.toLowerCase() === 'teacher remark') {
+    return 'શિક્ષકની નોંધ'
+  }
+  if (trimmed.toLowerCase() === 'teacher remark / complaint') {
+    return 'શિક્ષકની નોંધ / ફરિયાદ'
+  }
+  return rawType
+}

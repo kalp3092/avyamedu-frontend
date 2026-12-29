@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import loginIllustration from '../../assets/login_illustration.png'
 import logo from '../../assets/logo.png'
 import api from '../../api/axios'
 import Icon from '../../components/common/Icon'
 
 export default function ResetPasswordPage() {
+  const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const token = searchParams.get('token')
 
@@ -15,7 +17,7 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
-  
+
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
@@ -24,17 +26,17 @@ export default function ResetPasswordPage() {
     setSuccess('')
 
     if (!token) {
-      setError('Invalid reset token in URL parameters.')
+      setError(t('auth.invalidResetToken'))
       return
     }
 
     if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters long.')
+      setError(t('auth.passwordMin6'))
       return
     }
 
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.')
+      setError(t('settingsPage.passwordsDoNotMatch'))
       return
     }
 
@@ -44,12 +46,12 @@ export default function ResetPasswordPage() {
         token,
         new_password: newPassword
       })
-      setSuccess('Your password has been successfully reset!')
+      setSuccess(t('auth.passwordResetSuccess'))
       setTimeout(() => {
         navigate('/login', { replace: true })
       }, 3000)
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to reset password. The link may have expired.')
+      setError(err.response?.data?.detail || t('auth.passwordResetFailed'))
     } finally {
       setLoading(false)
     }
@@ -62,24 +64,21 @@ export default function ResetPasswordPage() {
         {/* Illustration — desktop only */}
         <div className="hidden lg:flex flex-col justify-center items-center bg-surface-container-low p-6 relative overflow-hidden">
           <div className="w-full max-w-sm flex flex-col items-center gap-3.5 relative z-10">
-            {/* Logo */}
             <div className="flex items-center gap-2 mb-1">
               <img src={logo} alt="Avyam Edu" className="h-20 w-20 object-contain" />
             </div>
-            
-            {/* Photo */}
+
             <div className="w-full h-64 bg-transparent rounded-3xl flex items-center justify-center overflow-hidden">
-              <img 
-                src={loginIllustration} 
-                alt="Avyam Edu Illustration" 
+              <img
+                src={loginIllustration}
+                alt="Avyam Edu"
                 className="w-full h-full object-contain"
               />
             </div>
-            
-            {/* Text */}
+
             <div className="text-center mt-1">
-              <h2 className="text-headline-lg font-semibold text-on-surface">Secure password reset.</h2>
-              <p className="text-body-md text-on-surface-variant mt-2">Enter your new credentials to restore access.</p>
+              <h2 className="text-headline-lg font-semibold text-on-surface">{t('auth.securePasswordReset')}</h2>
+              <p className="text-body-md text-on-surface-variant mt-2">{t('auth.restoreAccessHint')}</p>
             </div>
           </div>
           <div className="absolute -bottom-24 -right-24 w-64 h-64 bg-primary/5 rounded-full blur-3xl" />
@@ -87,34 +86,32 @@ export default function ResetPasswordPage() {
 
         {/* Form Section */}
         <div className="p-container-padding-mobile md:p-stack-lg lg:p-16 flex flex-col justify-center text-left">
-          {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-2 mb-stack-lg">
             <img src={logo} alt="Avyam Edu" className="h-12 w-12 object-contain" />
           </div>
 
           <div className="mb-stack-lg">
-            <h1 className="text-headline-lg font-semibold text-on-surface">Reset Password</h1>
-            <p className="text-body-md text-on-surface-variant">Please choose a strong, secure new password for your account.</p>
+            <h1 className="text-headline-lg font-semibold text-on-surface">{t('auth.resetPasswordTitle')}</h1>
+            <p className="text-body-md text-on-surface-variant">{t('auth.resetPasswordSubtitle')}</p>
           </div>
 
           {!token ? (
             <div className="p-4 bg-error-container rounded-2xl border border-error-variant/20 text-center w-full">
               <Icon name="lock_reset" className="text-4xl text-error" />
-              <p className="text-xs text-error font-bold mt-2">Missing Reset Token.</p>
-              <p className="text-[11px] text-outline font-medium mt-1">Please request a new reset email link.</p>
+              <p className="text-xs text-error font-bold mt-2">{t('auth.missingResetToken')}</p>
+              <p className="text-[11px] text-outline font-medium mt-1">{t('auth.requestNewResetLink')}</p>
               <button
                 onClick={() => navigate('/forgot-password')}
                 className="mt-4 px-5 py-2.5 bg-primary text-on-primary rounded-xl font-bold text-xs shadow-xs border-none cursor-pointer"
               >
-                Go to Forgot Password
+                {t('auth.goToForgotPassword')}
               </button>
             </div>
           ) : (
             <form className="space-y-stack-md w-full" onSubmit={handleSubmit}>
-              {/* New Password */}
               <div className="space-y-base">
                 <label className="text-label-md text-on-surface-variant ml-1" htmlFor="newPassword">
-                  New Password <span className="text-error">*</span>
+                  {t('settingsPage.newPassword')} <span className="text-error">*</span>
                 </label>
                 <div className="relative group">
                   <Icon name="lock" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
@@ -137,10 +134,9 @@ export default function ResetPasswordPage() {
                 </div>
               </div>
 
-              {/* Confirm Password */}
               <div className="space-y-base">
                 <label className="text-label-md text-on-surface-variant ml-1" htmlFor="confirmPassword">
-                  Confirm Password <span className="text-error">*</span>
+                  {t('settingsPage.confirmPassword')} <span className="text-error">*</span>
                 </label>
                 <div className="relative group">
                   <Icon name="lock" className="absolute left-4 top-1/2 -translate-y-1/2 text-outline group-focus-within:text-primary transition-colors" />
@@ -156,7 +152,6 @@ export default function ResetPasswordPage() {
                 </div>
               </div>
 
-              {/* Error Message */}
               {error && (
                 <div className="flex items-center gap-2 p-3 bg-error-container rounded-xl">
                   <Icon name="error" className="text-error text-sm" />
@@ -164,7 +159,6 @@ export default function ResetPasswordPage() {
                 </div>
               )}
 
-              {/* Success Message */}
               {success && (
                 <div className="flex items-center gap-2 p-3 bg-green-50 rounded-xl border border-green-200">
                   <Icon name="check_circle" className="text-green-700 text-sm" />
@@ -172,7 +166,6 @@ export default function ResetPasswordPage() {
                 </div>
               )}
 
-              {/* Submit */}
               <button
                 type="submit"
                 disabled={loading}
@@ -182,7 +175,7 @@ export default function ResetPasswordPage() {
                   <Icon name="progress_activity" className="animate-spin" />
                 ) : (
                   <>
-                    <span>Reset Password</span>
+                    <span>{t('auth.resetPasswordTitle')}</span>
                     <Icon name="check" />
                   </>
                 )}

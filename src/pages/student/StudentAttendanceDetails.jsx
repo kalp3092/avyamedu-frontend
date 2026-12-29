@@ -5,21 +5,26 @@ import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import AbsenceDetailsModal from '../../components/common/AbsenceDetailsModal'
+import { formatLocalizedDate, getDateLocale } from '../../utils/dateFormat'
 
 export default function StudentAttendanceDetails() {
   const { user } = useAuth()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n?.language || user?.preferred_language || 'en'
   const navigate = useNavigate()
 
   const [stats, setStats] = useState({
     total: 0,
     present: 0,
     absent: 0,
+    absent_distinct_days: 0,
     late: 0,
     percentage: 0
   })
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
+  const [absenceModalOpen, setAbsenceModalOpen] = useState(false)
 
   useEffect(() => {
     async function fetchAttendanceData() {
@@ -48,21 +53,17 @@ export default function StudentAttendanceDetails() {
   const attendanceScore = Math.round(attendancePct * 9)
   const classRank = attendancePct >= 95 ? '#1' : attendancePct >= 90 ? '#2' : '#3'
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return ''
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    } catch {
-      return dateStr
-    }
-  }
+  const distinctAbsentFromRecords = new Set(
+    records.filter((r) => r.status === 'absent' && r.date).map((r) => String(r.date).slice(0, 10))
+  ).size
+  const absentDistinctDays = stats?.absent_distinct_days ?? distinctAbsentFromRecords ?? stats?.absent_days ?? 0
 
-  // Derived client-side from already-fetched records — no extra API call.
+  const formatDate = (dateStr) => formatLocalizedDate(dateStr, lang)
+
   const subjectAttendance = (() => {
     const bySubject = {}
     records.forEach(r => {
-      const subject = r.subject && r.subject.trim() ? r.subject : 'General'
+      const subject = r.subject && r.subject.trim() ? r.subject : t('userManagement.general')
       if (!bySubject[subject]) bySubject[subject] = []
       bySubject[subject].push(r)
     })
@@ -82,19 +83,20 @@ export default function StudentAttendanceDetails() {
       if (!byMonth[key]) byMonth[key] = []
       byMonth[key].push(r)
     })
-    const months = ['', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+    const locale = getDateLocale(lang)
     return Object.keys(byMonth).sort().slice(-6).map(key => {
       const recs = byMonth[key]
       const present = recs.filter(r => r.status === 'present' || r.status === 'late').length
       const pct = recs.length > 0 ? Math.round((present / recs.length) * 1000) / 10 : 0
-      const monthNum = parseInt(key.substring(5, 7), 10)
-      return { label: months[monthNum] || key, pct }
+      const [yearStr, monthStr] = key.split('-')
+      const d = new Date(Number(yearStr), Number(monthStr) - 1, 1)
+      const label = isNaN(d.getTime()) ? key : d.toLocaleDateString(locale, { month: 'short' }).toUpperCase()
+      return { label, pct }
     })
   })()
 
   return (
     <DashboardLayout hideTopBar={true}>
-      {/* Custom TopAppBar from design */}
       <header className="w-full sticky top-0 bg-surface dark:bg-surface-dim shadow-sm z-40 -mx-container-padding-mobile px-container-padding-mobile">
         <div className="flex items-center justify-between h-16 w-full max-w-5xl mx-auto">
           <div className="flex items-center gap-3">
@@ -112,9 +114,9 @@ export default function StudentAttendanceDetails() {
       </header>
 
       <div className="max-w-5xl mx-auto mt-4 space-y-stack-lg">
-        
-        {/* Key Metrics Row (Bento Grid Inspired) */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-stack-md">
+
+        {/* Key Metrics Row */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-stack-md">
           {/* Attendance Percentage */}
           <div className="bg-surface-container-lowest p-stack-md rounded-xl border border-outline-variant shadow-sm flex flex-col justify-between h-32 hover:bg-surface-container transition-colors duration-300">
             <span className="font-label-md text-label-md text-on-surface-variant font-semibold">{t('studentAttendance.attendancePercentage')}</span>
@@ -125,6 +127,23 @@ export default function StudentAttendanceDetails() {
               </span>
             </div>
           </div>
+
+          {/* R3: Days Absent (clickable for details) */}
+          <button
+            type="button"
+            data-testid="days-absent-card"
+            onClick={() => setAbsenceModalOpen(true)}
+            className="bg-surface-container-lowest p-stack-md rounded-xl border border-outline-variant shadow-sm flex flex-col justify-between h-32 hover:bg-surface-container hover:border-error/40 transition-colors duration-300 text-left cursor-pointer"
+          >
+            <span className="font-label-md text-label-md text-on-surface-variant font-semibold">{t('studentDashboard.daysAbsent')}</span>
+            <div className="flex items-end justify-between w-full">
+              <span className="font-display-lg text-4xl font-bold text-error">{absentDistinctDays}</span>
+              <span className="text-xs font-bold text-error flex items-center gap-0.5">
+                <span>{t('studentDashboard.viewDetails')}</span>
+                <Icon name="chevron_right" className="text-sm" />
+              </span>
+            </div>
+          </button>
 
           {/* Attendance Score */}
           <div className="bg-surface-container-lowest p-stack-md rounded-xl border border-outline-variant shadow-sm flex flex-col justify-between h-32 hover:bg-surface-container transition-colors duration-300">
@@ -163,7 +182,6 @@ export default function StudentAttendanceDetails() {
 
         {/* Visual Analytics Grid */}
         <section className="grid grid-cols-1 lg:grid-cols-5 gap-stack-lg">
-          {/* Monthly Trend Line Chart */}
           <div className="lg:col-span-3 bg-surface-container-lowest p-stack-lg rounded-xl border border-outline-variant shadow-sm">
             <div className="flex justify-between items-center mb-6">
               <h2 className="font-title-lg text-title-lg text-on-surface font-bold">{t('studentAttendance.monthlyAttendanceTrend')}</h2>
@@ -195,7 +213,6 @@ export default function StudentAttendanceDetails() {
             )}
           </div>
 
-          {/* Subject-wise Attendance */}
           <div className="lg:col-span-2 bg-surface-container-lowest p-stack-lg rounded-xl border border-outline-variant shadow-sm space-y-stack-md">
             <h2 className="font-title-lg text-title-lg text-on-surface mb-2 font-bold">{t('studentAttendance.subjectPerformance')}</h2>
             {subjectAttendance.length === 0 ? (
@@ -232,7 +249,11 @@ export default function StudentAttendanceDetails() {
             </button>
           </div>
           <div className="overflow-x-auto">
-            {records.length === 0 ? (
+            {loading ? (
+              <div className="p-12 text-center text-on-surface-variant font-medium">
+                {t('common.loading')}
+              </div>
+            ) : records.length === 0 ? (
               <div className="p-12 text-center text-on-surface-variant font-medium">
                 {t('studentAttendance.noRecentRecords')}
               </div>
@@ -247,7 +268,11 @@ export default function StudentAttendanceDetails() {
                 </thead>
                 <tbody className="divide-y divide-outline-variant">
                   {records.slice(0, 5).map((r, index) => (
-                    <tr key={r.id || index} className="hover:bg-surface-container-low transition-colors">
+                    <tr
+                      key={r.id || index}
+                      onClick={() => { if (r.status === 'absent') setAbsenceModalOpen(true) }}
+                      className={`hover:bg-surface-container-low transition-colors ${r.status === 'absent' ? 'cursor-pointer' : ''}`}
+                    >
                       <td className="px-6 py-4 text-sm font-semibold">{formatDate(r.date)}</td>
                       <td className="px-6 py-4 text-sm font-semibold">{r.subject || t('studentAttendance.classSession')}</td>
                       <td className="px-6 py-4 text-right">
@@ -268,6 +293,13 @@ export default function StudentAttendanceDetails() {
         </section>
 
       </div>
+
+      <AbsenceDetailsModal
+        open={absenceModalOpen}
+        onClose={() => setAbsenceModalOpen(false)}
+        studentId={user?.id}
+        initialAbsences={records.filter((r) => r.status === 'absent')}
+      />
     </DashboardLayout>
   )
 }

@@ -1,12 +1,13 @@
+import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from 'recharts';
 
 export default function SubjectScoreBars({ data, height = 220, passMark = 40 }) {
-  // data: [{ name: 'Mathematics', score: 78 }, ...] - real per-subject averages
+  const { t } = useTranslation();
 
   if (!data || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-on-surface-variant font-semibold text-sm">
-        No recorded results yet
+        {t('teacherDashboard.noResultsRecorded')}
       </div>
     );
   }
@@ -16,7 +17,7 @@ export default function SubjectScoreBars({ data, height = 220, passMark = 40 }) 
       return (
         <div className="bg-white p-3 rounded-xl border border-outline-variant/20 shadow-lg">
           <p className="font-bold text-on-surface">{label}</p>
-          <p className="text-sm text-primary font-bold mt-1">Average: {payload[0].value}%</p>
+          <p className="text-sm text-primary font-bold mt-1">{t('common.average')}: {payload[0].value}%</p>
         </div>
       );
     }
@@ -46,7 +47,7 @@ export default function SubjectScoreBars({ data, height = 220, passMark = 40 }) 
           stroke="#EF4444"
           strokeDasharray="4 4"
           strokeWidth={1.5}
-          label={{ value: `Pass (${passMark}%)`, position: 'insideTopRight', fill: '#EF4444', fontSize: 10, fontWeight: 600 }}
+          label={{ value: t('charts.passPct', { pct: passMark }), position: 'insideTopRight', fill: '#EF4444', fontSize: 10, fontWeight: 600 }}
         />
         <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
         <Bar dataKey="score" radius={[6, 6, 0, 0]}>

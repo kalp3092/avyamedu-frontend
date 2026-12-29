@@ -23,17 +23,28 @@ const act = React.act;
 const enLocale = JSON.parse(
   fs.readFileSync(path.join(frontendRoot, 'src', 'i18n', 'locales', 'en.json'), 'utf8')
 );
+const guLocale = JSON.parse(
+  fs.readFileSync(path.join(frontendRoot, 'src', 'i18n', 'locales', 'gu.json'), 'utf8')
+);
 
 function lookupKey(key, opts) {
-  const parts = String(key).split('.');
-  let cur = enLocale;
-  for (const p of parts) {
-    if (cur && typeof cur === 'object' && p in cur) cur = cur[p];
-    else return key;
+  const dict = shims.i18n.useGuLocale && shims.i18n.language === 'gu' ? guLocale : enLocale;
+  const resolve = (k) => {
+    const parts = String(k).split('.');
+    let cur = dict;
+    for (const p of parts) {
+      if (cur && typeof cur === 'object' && p in cur) cur = cur[p];
+      else return null;
+    }
+    return typeof cur === 'string' ? cur : null;
+  };
+  let str = resolve(key);
+  if (str === null && opts && typeof opts.count === 'number') {
+    str = resolve(`${key}_${opts.count === 1 ? 'one' : 'other'}`);
   }
-  if (typeof cur !== 'string') return key;
-  if (!opts) return cur;
-  return cur.replace(/\{\{(\w+)\}\}/g, (_, k) => (opts[k] !== undefined ? String(opts[k]) : ''));
+  if (str === null) return opts?.defaultValue ?? key;
+  if (!opts) return str;
+  return str.replace(/\{\{(\w+)\}\}/g, (_, k) => (opts[k] !== undefined ? String(opts[k]) : ''));
 }
 
 const shims = {
@@ -44,6 +55,7 @@ const shims = {
   translate: lookupKey,
   i18n: {
     language: 'en',
+    useGuLocale: false,
     changeLanguageCalls: [],
     changeLanguage(lng) {
       shims.i18n.language = lng;
@@ -80,15 +92,22 @@ const { default: AdminReports } = await import(pathToFileURL(path.join(bundleDir
 const { default: AdminDashboard } = await import(pathToFileURL(path.join(bundleDir, 'AdminDashboard.mjs')).href);
 const { default: SettingsPage } = await import(pathToFileURL(path.join(bundleDir, 'SettingsPage.mjs')).href);
 const { default: AdminSettings } = await import(pathToFileURL(path.join(bundleDir, 'AdminSettings.mjs')).href);
+const { default: SuperAdminSettings } = await import(pathToFileURL(path.join(bundleDir, 'SuperAdminSettings.mjs')).href);
+const { default: NotificationCenter } = await import(pathToFileURL(path.join(bundleDir, 'NotificationCenter.mjs')).href);
 const { default: StudentDashboard } = await import(pathToFileURL(path.join(bundleDir, 'StudentDashboard.mjs')).href);
+const { default: StudentAttendanceDetails } = await import(pathToFileURL(path.join(bundleDir, 'StudentAttendanceDetails.mjs')).href);
 const { default: TeacherDashboard } = await import(pathToFileURL(path.join(bundleDir, 'TeacherDashboard.mjs')).href);
 const { default: BottomNav } = await import(pathToFileURL(path.join(bundleDir, 'BottomNav.mjs')).href);
+const { default: LanguageToggle } = await import(pathToFileURL(path.join(bundleDir, 'LanguageToggle.mjs')).href);
+const { resolveNotificationContent } = await import(pathToFileURL(path.join(bundleDir, 'notificationL10n.mjs')).href);
+const { normalizeUtcTimestamp, parseDateInput, formatLocalizedTime } = await import(pathToFileURL(path.join(bundleDir, 'dateFormat.mjs')).href);
 
 function resetTestEnv(apiHandler) {
   dom.reset();
   shims.router.navigateCalls = [];
   shims.router.location = { pathname: '/', search: '', state: null };
   shims.i18n.language = 'en';
+  shims.i18n.useGuLocale = false;
   shims.i18n.changeLanguageCalls = [];
   shims.api = {
     get: async (url, config) => (apiHandler ? apiHandler('get', url, config) : { data: [] }),
@@ -938,5 +957,583 @@ test('R2 regression: BottomNav long-press switcher preserves org_id, org_name, o
   } finally {
     switchMount.unmount();
   }
+});
+
+test('M3-R1: AuthContext.updateCredentialsSession and SettingsPage/AdminSettings/SuperAdminSettings update credentials via PUT /auth/me/credentials', async () => {
+  const initialUser = {
+    id: 'u_cred_1',
+    email: 'old@school.edu',
+    phone: null,
+    role: 'student',
+    first_name: 'Riya',
+    last_name: 'Patel',
+    full_name: 'Riya Patel',
+    org_id: 'org_1',
+    org_name: 'Sunrise School',
+    preferred_language: 'en',
+  };
+
+  let linkedCalls = 0;
+  let putPayloads = [];
+  const updatedUser = {
+    ...initialUser,
+    email: 'new@school.edu',
+    phone: '+91 9876543210',
+  };
+
+  let currentServerUser = initialUser;
+  resetTestEnv(async (method, url, config) => {
+    if (url === '/auth/me') return { data: currentServerUser };
+    if (url === '/auth/linked-profiles') {
+      linkedCalls += 1;
+      return { data: { profiles: [] } };
+    }
+    if (method === 'put' && url === '/auth/me/credentials') {
+      putPayloads.push(config.body);
+      currentServerUser = updatedUser;
+      return {
+        data: {
+          access_token: 'new_access_tok',
+          refresh_token: 'new_refresh_tok',
+          user: updatedUser,
+        },
+      };
+    }
+    return { data: [] };
+  });
+
+  localStorage.setItem('access_token', 'old_access_tok');
+  localStorage.setItem('refresh_token', 'old_refresh_tok');
+  localStorage.setItem('user', JSON.stringify(initialUser));
+  localStorage.setItem('educore_saved_accounts', JSON.stringify([
+    {
+      user_id: 'u_cred_1',
+      email: 'old@school.edu',
+      full_name: 'Riya Patel',
+      role: 'student',
+      access_token: 'old_access_tok',
+      refresh_token: 'old_refresh_tok',
+      user_data: initialUser,
+    },
+  ]));
+
+  let authApi = null;
+  function Probe() {
+    authApi = useAuth();
+    return React.createElement('div', null, authApi.user?.email || '');
+  }
+
+  const probeMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(Probe))
+  );
+  try {
+    const beforeLinked = linkedCalls;
+    await act(async () => {
+      authApi.updateCredentialsSession({
+        access_token: 'new_access_tok',
+        refresh_token: 'new_refresh_tok',
+        user: updatedUser,
+      });
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    assert.equal(localStorage.getItem('access_token'), 'new_access_tok');
+    assert.equal(localStorage.getItem('refresh_token'), 'new_refresh_tok');
+    assert.equal(JSON.parse(localStorage.getItem('user')).email, 'new@school.edu');
+    const saved = JSON.parse(localStorage.getItem('educore_saved_accounts'));
+    assert.equal(saved[0].access_token, 'new_access_tok');
+    assert.equal(saved[0].email, 'new@school.edu');
+    assert.ok(linkedCalls > beforeLinked, 'Expected updateCredentialsSession to refresh linkedProfiles');
+  } finally {
+    probeMount.unmount();
+  }
+
+  // Verify SettingsPage renders email, optional phone, current_password, new_password, confirm_password
+  // and does not mark phone as required
+  currentServerUser = updatedUser;
+  shims.router.location = { pathname: '/student/settings', search: '', state: { initialView: 'profile-details' } };
+  const settingsMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(SettingsPage))
+  );
+  try {
+    const emailInput = settingsMount.container.querySelectorAll((el) => el.attributes.get('name') === 'email')[0];
+    const phoneInput = settingsMount.container.querySelectorAll((el) => el.attributes.get('name') === 'phone')[0];
+    const currPassInput = settingsMount.container.querySelectorAll((el) => el.attributes.get('name') === 'current_password')[0];
+    const newPassInput = settingsMount.container.querySelectorAll((el) => el.attributes.get('name') === 'new_password')[0];
+    const confPassInput = settingsMount.container.querySelectorAll((el) => el.attributes.get('name') === 'confirm_password')[0];
+
+    assert.ok(emailInput, 'SettingsPage must include email input');
+    assert.ok(phoneInput, 'SettingsPage must include phone input');
+    assert.equal(phoneInput.hasAttribute('required'), false, 'Phone must not be required when empty');
+    assert.ok(currPassInput, 'SettingsPage must include current_password input');
+    assert.ok(newPassInput, 'SettingsPage must include new_password input');
+    assert.ok(confPassInput, 'SettingsPage must include confirm_password input');
+
+    // Submit form with unchanged email/phone/password (tests submit path & no required block on empty phone)
+    const formEl = settingsMount.container.querySelectorAll((el) => el.tagName === 'FORM')[0];
+    await act(async () => {
+      formEl.dispatchEvent({ type: 'submit' });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(putPayloads.length, 1, 'Expected PUT /auth/me/credentials to be called');
+    assert.equal(putPayloads[0].email, 'new@school.edu');
+    assert.equal(putPayloads[0].phone, '+91 9876543210');
+  } finally {
+    settingsMount.unmount();
+  }
+
+  // Verify AdminSettings my-profile view includes credentials fields
+  const adminUser = {
+    id: 'u_adm_cred',
+    email: 'admin@school.edu',
+    phone: '',
+    role: 'admin',
+    first_name: 'Admin',
+    last_name: 'One',
+    full_name: 'Admin One',
+    org_id: 'org_1',
+    org_name: 'Sunrise School',
+    preferred_language: 'en',
+  };
+  resetTestEnv(async (method, url, config) => {
+    if (url === '/auth/me') return { data: adminUser };
+    if (url === '/auth/linked-profiles') return { data: { profiles: [] } };
+    if (method === 'put' && url === '/auth/me/credentials') {
+      putPayloads.push(config.body);
+      return { data: { access: 'adm_tok_2', refresh: 'adm_ref_2', user: adminUser } };
+    }
+    return { data: [] };
+  });
+  localStorage.setItem('access_token', 'adm_tok');
+  localStorage.setItem('user', JSON.stringify(adminUser));
+  const admMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(AdminSettings))
+  );
+  try {
+    const accountTile = admMount.container
+      .querySelectorAll((el) => el.tagName === 'DIV' && el.textContent.includes('Account Settings') && el.textContent.includes('Change your profile name'))
+      .pop();
+    assert.ok(accountTile, 'Expected Account Settings tile in AdminSettings');
+    await act(async () => {
+      accountTile.click();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    const admEmail = admMount.container.querySelectorAll((el) => el.attributes.get('name') === 'email')[0];
+    const admPhone = admMount.container.querySelectorAll((el) => el.attributes.get('name') === 'phone')[0];
+    const admCurrPass = admMount.container.querySelectorAll((el) => el.attributes.get('name') === 'current_password')[0];
+    assert.ok(admEmail && admPhone && admCurrPass, 'AdminSettings must expose email, phone, and current_password');
+    assert.equal(admPhone.hasAttribute('required'), false, 'AdminSettings phone must not be required');
+  } finally {
+    admMount.unmount();
+  }
+
+  // Verify SuperAdminSettings My Credentials view
+  const saUser = { ...adminUser, id: 'u_sa_cred', role: 'superadmin' };
+  resetTestEnv(async (_method, url) => {
+    if (url === '/auth/me') return { data: saUser };
+    if (url === '/auth/linked-profiles') return { data: { profiles: [] } };
+    if (url === '/superadmin/admins') return { data: [] };
+    return { data: [] };
+  });
+  localStorage.setItem('access_token', 'sa_tok');
+  localStorage.setItem('user', JSON.stringify(saUser));
+  const saMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(SuperAdminSettings))
+  );
+  try {
+    const editBtn = saMount.container.querySelectorAll((el) => el.tagName === 'BUTTON' && el.textContent.includes('Edit Profile'))[0];
+    assert.ok(editBtn, 'Expected Edit Profile button in SuperAdminSettings');
+    await act(async () => {
+      editBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    const saEmail = saMount.container.querySelectorAll((el) => el.attributes.get('name') === 'email')[0];
+    const saCurrPass = saMount.container.querySelectorAll((el) => el.attributes.get('name') === 'current_password')[0];
+    const saConfPass = saMount.container.querySelectorAll((el) => el.attributes.get('name') === 'confirm_password')[0];
+    assert.ok(saEmail && saCurrPass && saConfPass, 'SuperAdminSettings must expose email, current_password, and confirm_password');
+  } finally {
+    saMount.unmount();
+  }
+});
+
+test('M3-R2 & M3-R6: NotificationCenter includes LanguageToggle, translates bidirectionally EN<->GU, renders full multi-sentence remarks without truncation, and locale JSON keys match', async () => {
+  // 1. JSON key parity check
+  function flatKeys(o, p = '') {
+    return Object.entries(o).flatMap(([k, v]) =>
+      v && typeof v === 'object' && !Array.isArray(v) ? flatKeys(v, p ? `${p}.${k}` : k) : [p ? `${p}.${k}` : k]
+    );
+  }
+  const enKeys = new Set(flatKeys(enLocale));
+  const guKeys = new Set(flatKeys(guLocale));
+  assert.deepEqual([...enKeys].filter((k) => !guKeys.has(k)), [], 'en.json keys missing from gu.json');
+  assert.deepEqual([...guKeys].filter((k) => !enKeys.has(k)), [], 'gu.json keys missing from en.json');
+
+  // 2. LanguageToggle renders અં / ગુ in Gujarati mode
+  let currentLang = 'en';
+  const studentUser = {
+    id: 'u_notif_1',
+    role: 'student',
+    first_name: 'Kiran',
+    last_name: 'Shah',
+    full_name: 'Kiran Shah',
+    preferred_language: currentLang,
+  };
+
+  const longRemark = 'Custom: The student showed significant progress in calculus problem solving today, however needs to carefully review integration by parts and submit all three remaining practice worksheets before Friday morning assembly.';
+  const sampleNotifs = [
+    {
+      id: 'n1',
+      type: 'attendance',
+      title: 'Attendance Updated',
+      message: 'Your attendance for Mathematics (Class 10-A) has been marked Absent.',
+      is_read: false,
+      created_at: new Date().toISOString(),
+      data: {
+        status: 'absent',
+        subject: 'Mathematics',
+        class_label: '10-A',
+        title_en: 'Attendance Updated',
+        message_en: 'Your attendance for Mathematics (Class 10-A) has been marked Absent.',
+        title_gu: 'હાજરી અપડેટ',
+        message_gu: 'Mathematics (ધોરણ 10-A) માટે તમારી હાજરી ગેરહાજર તરીકે નોંધાઈ છે.',
+      },
+    },
+    {
+      id: 'n2',
+      type: 'complaint',
+      title: 'Teacher Remark / Complaint',
+      message: 'A teacher remark was recorded for Mathematics: ...',
+      is_read: false,
+      created_at: new Date().toISOString(),
+      data: {
+        subject: 'Mathematics',
+        complaint_type: '7. Custom',
+        complaint_text: longRemark,
+      },
+    },
+  ];
+
+  resetTestEnv(async (method, url) => {
+    if (url === '/auth/me') return { data: { ...studentUser, preferred_language: currentLang } };
+    if (url === '/auth/linked-profiles') return { data: { profiles: [] } };
+    if (method === 'patch' && url === '/auth/me/language') {
+      currentLang = currentLang === 'en' ? 'gu' : 'en';
+      shims.i18n.language = currentLang;
+      return { data: { ...studentUser, preferred_language: currentLang } };
+    }
+    if (url === '/notifications') return { data: sampleNotifs };
+    if (url === '/announcements') return { data: [] };
+    return { data: [] };
+  });
+  shims.i18n.useGuLocale = true;
+
+  localStorage.setItem('access_token', 'tok_notif');
+  localStorage.setItem('user', JSON.stringify(studentUser));
+
+  const ncMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(NotificationCenter))
+  );
+  try {
+    // LanguageToggle is present right in NotificationCenter header
+    const toggleBtn = ncMount.container.querySelectorAll(
+      (el) => el.tagName === 'BUTTON' && el.attributes.get('aria-label')
+    ).find((el) => el.textContent.includes('EN') && el.textContent.includes('GU'));
+    assert.ok(toggleBtn, 'Expected LanguageToggle in NotificationCenter header');
+
+    // Full multi-sentence remark must be rendered without truncation
+    assert.ok(
+      ncMount.container.textContent.includes('submit all three remaining practice worksheets before Friday morning assembly.'),
+      'Expected full long teacher remark without truncation in NotificationCenter'
+    );
+    assert.doesNotMatch(ncMount.container.textContent, /\.\.\.\.\./);
+
+    // Toggle to Gujarati
+    await act(async () => {
+      toggleBtn.click();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    assert.equal(shims.i18n.language, 'gu');
+    assert.match(ncMount.container.textContent, /સૂચનાઓ/);
+    assert.match(ncMount.container.textContent, /અં/);
+    assert.match(ncMount.container.textContent, /ગુ/);
+    assert.match(ncMount.container.textContent, /હાજરી અપડેટ/);
+    assert.match(ncMount.container.textContent, /શિક્ષકની નોંધ \/ ફરિયાદ/);
+    assert.ok(
+      ncMount.container.textContent.includes('submit all three remaining practice worksheets before Friday morning assembly.'),
+      'Custom teacher remark text must remain verbatim and un-truncated in Gujarati mode'
+    );
+
+    // Verify notificationL10n bidirectional EN <-> GU
+    const resolvedEn = resolveNotificationContent(sampleNotifs[0], 'en');
+    const resolvedGu = resolveNotificationContent(sampleNotifs[0], 'gu');
+    assert.equal(resolvedEn.title, 'Attendance Updated');
+    assert.equal(resolvedGu.title, 'હાજરી અપડેટ');
+  } finally {
+    ncMount.unmount();
+  }
+});
+
+test('M3-R3, M3-R4, M3-R5: StudentDashboard shows red Absent Today alert when absent (and omits when present), opens AbsenceDetailsModal with assigned teacher, and displays Teacher Remarks card', async () => {
+  const studentUser = {
+    id: 'u_stu_m3',
+    student_id: 'stu_m3',
+    grade: '10',
+    section: 'A',
+    role: 'student',
+    first_name: 'Aarav',
+    last_name: 'Mehta',
+    full_name: 'Aarav Mehta',
+    org_id: 'org_1',
+    org_name: 'Avyam Academy',
+    preferred_language: 'en',
+  };
+
+  const today = new Date();
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  const absentRecord = {
+    id: 'att_1',
+    student_id: 'u_stu_m3',
+    date: todayStr,
+    created_at: `${todayStr}T09:15:00.000Z`,
+    status: 'absent',
+    subject: 'Physics',
+    grade: '10',
+    section: 'A',
+    class_label: '10-A',
+    assigned_teacher_name: 'Dr. Kavita Rao',
+  };
+
+  const statsData = {
+    attendance_percentage: 82,
+    average_score: 88,
+    total_tests: 3,
+    absent_distinct_days: 4,
+    attendance_points: { total_attendance_points: 50, current_streak: 2 },
+    test_points: { total_test_points: 40, test_count: 3, breakdown: [] },
+    total_points: 90,
+    weekly_attendance: [],
+    performance_trend: [],
+  };
+
+  const complaintsData = [
+    {
+      id: 'cmp_1',
+      subject: 'Mathematics',
+      date: todayStr,
+      teacher_name: 'Prof. Nikhil Joshi',
+      complaint_type: '1. Behaviour and classroom conduct',
+      complaint_text: 'Talking during class\nCustom: Please practice algebra word problems at home.',
+    },
+  ];
+
+  let todayAttendanceResponse = [absentRecord];
+
+  resetTestEnv(async (_method, url, config) => {
+    if (url === '/auth/me') return { data: studentUser };
+    if (url === '/auth/linked-profiles') return { data: { profiles: [] } };
+    if (url === `/students/${studentUser.student_id}/stats`) return { data: statsData };
+    if (url === '/students/leaderboard') return { data: [] };
+    if (url === '/attendance/complaints/my') return { data: complaintsData };
+    if (url === '/results') return { data: [{ id: 'res_1', subject: 'Science', test_title: 'Unit Test 1', remarks: 'Great lab report!', teacher_name: 'Ms. Desai', test_date: todayStr }] };
+    if (url === '/attendance') {
+      if (config?.params?.status === 'absent') return { data: [absentRecord] };
+      return { data: todayAttendanceResponse };
+    }
+    if (url === '/notifications') return { data: [] };
+    return { data: [] };
+  });
+
+  localStorage.setItem('access_token', 'tok_stu_m3');
+  localStorage.setItem('user', JSON.stringify(studentUser));
+
+  // Case 1: Absent today -> Red alert visible, Days Absent = 4, clicking opens AbsenceDetailsModal, Teacher Remarks rendered
+  const mountAbsent = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(StudentDashboard))
+  );
+  try {
+    const alertBanner = mountAbsent.container.querySelectorAll(
+      (el) => el.attributes.get('data-testid') === 'absent-today-alert'
+    )[0];
+    assert.ok(alertBanner, 'Expected red Absent Today alert banner on StudentDashboard when absent today');
+    assert.match(alertBanner.textContent, /Absent Today/);
+    assert.match(alertBanner.textContent, /Physics/);
+    assert.match(alertBanner.textContent, /Dr\. Kavita Rao/);
+
+    const daysAbsentBtn = mountAbsent.container.querySelectorAll(
+      (el) => el.attributes.get('data-testid') === 'days-absent-card'
+    )[0];
+    assert.ok(daysAbsentBtn, 'Expected Days Absent card on StudentDashboard');
+    assert.match(daysAbsentBtn.textContent, /4/);
+
+    const remarksCard = mountAbsent.container.querySelectorAll(
+      (el) => el.attributes.get('data-testid') === 'teacher-remarks-card'
+    )[0];
+    assert.ok(remarksCard, 'Expected Teacher Remarks card on StudentDashboard');
+    assert.match(remarksCard.textContent, /Talking during class/);
+    assert.match(remarksCard.textContent, /Please practice algebra word problems at home\./);
+    assert.match(remarksCard.textContent, /Great lab report!/);
+
+    // Click Days Absent card -> opens AbsenceDetailsModal
+    await act(async () => {
+      daysAbsentBtn.click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const dialog = mountAbsent.container.querySelectorAll(
+      (el) => el.attributes.get('role') === 'dialog'
+    )[0];
+    assert.ok(dialog, 'Expected AbsenceDetailsModal dialog to open on clicking Days Absent');
+    assert.match(dialog.textContent, /Physics/);
+    assert.match(dialog.textContent, /10-A/);
+    assert.match(dialog.textContent, /Dr\. Kavita Rao/);
+  } finally {
+    mountAbsent.unmount();
+  }
+
+  // Case 2: Present today -> Red alert MUST be omitted
+  todayAttendanceResponse = [{ ...absentRecord, status: 'present' }];
+  const mountPresent = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(StudentDashboard))
+  );
+  try {
+    const alertBanner = mountPresent.container.querySelectorAll(
+      (el) => el.attributes.get('data-testid') === 'absent-today-alert'
+    )[0];
+    assert.equal(alertBanner, undefined, 'Red Absent Today alert must be omitted when student is not absent today');
+  } finally {
+    mountPresent.unmount();
+  }
+
+  // Case 3: StudentAttendanceDetails displays absent_distinct_days and opens AbsenceDetailsModal
+  resetTestEnv(async (_method, url, config) => {
+    if (url === '/auth/me') return { data: studentUser };
+    if (url === '/auth/linked-profiles') return { data: { profiles: [] } };
+    if (url === `/attendance/stats/${studentUser.id}`) {
+      return { data: { total: 20, present: 16, absent: 6, absent_days: 6, absent_distinct_days: 4, late: 0, percentage: 80 } };
+    }
+    if (url === '/attendance') {
+      if (config?.params?.status === 'absent') return { data: [absentRecord] };
+      return { data: [absentRecord] };
+    }
+    return { data: [] };
+  });
+  localStorage.setItem('access_token', 'tok_stu_m3');
+  localStorage.setItem('user', JSON.stringify(studentUser));
+
+  const attDetailsMount = await mountWithRoot(
+    React.createElement(AuthProvider, null, React.createElement(StudentAttendanceDetails))
+  );
+  try {
+    const daysAbsentBtn = attDetailsMount.container.querySelectorAll(
+      (el) => el.attributes.get('data-testid') === 'days-absent-card'
+    )[0];
+    assert.ok(daysAbsentBtn, 'Expected Days Absent card on StudentAttendanceDetails');
+    assert.match(daysAbsentBtn.textContent, /4/, 'Expected absent_distinct_days (4) instead of row count (6)');
+    await act(async () => {
+      daysAbsentBtn.click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const dialog = attDetailsMount.container.querySelectorAll(
+      (el) => el.attributes.get('role') === 'dialog'
+    )[0];
+    assert.ok(dialog, 'Expected AbsenceDetailsModal to open from StudentAttendanceDetails');
+    assert.match(dialog.textContent, /Dr\. Kavita Rao/);
+  } finally {
+    attDetailsMount.unmount();
+  }
+});
+
+test('M3-Gate2: dateFormat normalizes SQLite UTC timestamps & formats Gujarati AM/PM; notificationL10n handles legacy strings, unicode ellipsis truncation, and complaint_type', () => {
+  // 1. SQLite UTC normalization
+  assert.equal(normalizeUtcTimestamp('2026-12-29 09:15:00'), '2026-12-29T09:15:00Z');
+  assert.equal(normalizeUtcTimestamp('2026-12-29T09:15:00'), '2026-12-29T09:15:00Z');
+  assert.equal(normalizeUtcTimestamp('2026-12-29T09:15:00.000Z'), '2026-12-29T09:15:00.000Z');
+  assert.equal(normalizeUtcTimestamp('2026-12-29'), '2026-12-29');
+
+  const parsedSql = parseDateInput('2026-12-29 09:15:00');
+  assert.ok(parsedSql && parsedSql.toISOString() === '2026-12-29T09:15:00.000Z');
+
+  // 2. Gujarati AM/PM formatting (no English AM/PM)
+  const guMorning = formatLocalizedTime(new Date(2026, 0, 1, 9, 5), 'gu', { hour: 'numeric', minute: '2-digit' });
+  const guAfternoon = formatLocalizedTime(new Date(2026, 0, 1, 14, 30), 'gu', { hour: 'numeric' });
+  assert.match(guMorning, /સવારે/);
+  assert.doesNotMatch(guMorning, /\b(AM|PM)\b/);
+  assert.match(guAfternoon, /બપોરે/);
+  assert.doesNotMatch(guAfternoon, /\b(AM|PM)\b/);
+
+  // 3. Legacy notifications in Gujarati (case-insensitive study material, test, homework, result, leave)
+  const legacyMat = resolveNotificationContent({
+    type: 'study_material',
+    title: 'New study material: Physics',
+    message: 'A new study material was added.',
+  }, 'gu');
+  assert.equal(legacyMat.title, 'નવું અભ્યાસ સાહિત્ય: Physics');
+  assert.equal(legacyMat.message, 'નવું અભ્યાસ સાહિત્ય ઉમેરવામાં આવ્યું છે.');
+
+  const legacyTest = resolveNotificationContent({
+    type: 'test',
+    title: 'New test: Algebra',
+    message: 'A new test paper was added.',
+  }, 'gu');
+  assert.equal(legacyTest.title, 'નવી કસોટી: Algebra');
+  assert.equal(legacyTest.message, 'નવું પ્રશ્નપત્ર ઉમેરવામાં આવ્યું છે.');
+
+  const legacyHw = resolveNotificationContent({
+    type: 'homework',
+    title: 'New homework: Ch 3',
+    message: 'New homework in Mathematics (Due: 2026-12-31).',
+  }, 'gu');
+  assert.equal(legacyHw.title, 'નવું ગૃહકાર્ય: Ch 3');
+  assert.equal(legacyHw.message, 'Mathematics માં નવું ગૃહકાર્ય આપવામાં આવ્યું છે (અંતિમ તારીખ: 2026-12-31).');
+
+  const legacyHwMultiline = resolveNotificationContent({
+    type: 'homework',
+    title: 'New homework: Ch 4',
+    message: 'New homework in Physics.\nSolve 10 problems.',
+  }, 'gu');
+  assert.equal(legacyHwMultiline.title, 'નવું ગૃહકાર્ય: Ch 4');
+  assert.equal(legacyHwMultiline.message, 'Physics માં નવું ગૃહકાર્ય આપવામાં આવ્યું છે.\nSolve 10 problems.');
+
+  const legacyRes = resolveNotificationContent({
+    type: 'result',
+    title: 'New result: Science',
+    message: 'You scored 45/50 (90%) in Unit 1.',
+  }, 'gu');
+  assert.equal(legacyRes.title, 'નવું પરિણામ: Science');
+  assert.match(legacyRes.message, /45\/50/);
+
+  const legacyLeaveReq = resolveNotificationContent({
+    type: 'leave',
+    title: 'New leave request',
+    message: 'Riya requested Sick (2026-12-29 to 2026-12-30)',
+  }, 'gu');
+  assert.equal(legacyLeaveReq.title, 'નવી રજા વિનંતી');
+  assert.match(legacyLeaveReq.message, /અરજી કરી છે/);
+
+  const legacyLeaveDec = resolveNotificationContent({
+    type: 'leave',
+    title: 'Leave approved',
+    message: 'Your leave request was approved: Rest well',
+  }, 'gu');
+  assert.match(legacyLeaveDec.title, /મંજૂર/);
+  assert.match(legacyLeaveDec.message, /મંજૂર કરવામાં આવી છે: Rest well/);
+
+  // 4. Unicode ellipsis (\u2026) truncation guard & complaint_type Gujarati translation
+  const fullRemark = 'Talking during class';
+  const truncatedNotif = {
+    type: 'complaint',
+    title: 'Teacher Remark / Complaint',
+    message: 'A teacher remark was recorded…',
+    data: {
+      subject: 'Maths',
+      complaint_type: '1. Behaviour and classroom conduct',
+      complaint_text: fullRemark,
+      message_gu: 'Maths માટે શિક્ષકની નોંધ ઉમેરવામાં આવી છે:…',
+    },
+  };
+  const resolvedGu = resolveNotificationContent(truncatedNotif, 'gu');
+  assert.match(resolvedGu.message, /વર્તન અને વર્ગખંડની શિસ્ત/);
+  assert.match(resolvedGu.message, /ચાલુ ક્લાસમાં વાતો કરે છે/);
+  assert.ok(!resolvedGu.message.endsWith('\u2026'));
 });
 

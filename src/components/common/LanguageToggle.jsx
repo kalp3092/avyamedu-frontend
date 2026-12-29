@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import PropTypes from 'prop-types'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
 
 export default function LanguageToggle({ light = false }) {
+  const { t, i18n } = useTranslation()
   const { user, changeLanguage } = useAuth()
   const [saving, setSaving] = useState(false)
-  const isGujarati = (user?.preferred_language || 'en') === 'gu'
+  const isGujarati = (user?.preferred_language || i18n?.language || 'en') === 'gu'
 
   const handleToggle = async () => {
     if (saving) return
@@ -24,16 +27,25 @@ export default function LanguageToggle({ light = false }) {
 
   return (
     <button
+      type="button"
       onClick={handleToggle}
       disabled={saving}
       className="flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-      aria-label="Toggle language"
+      aria-label={t('language.toggleAriaLabel')}
     >
-      <span className={`text-[10px] font-bold transition-colors ${!isGujarati ? activeColor : inactiveColor}`}>EN</span>
+      <span className={`text-[10px] font-bold transition-colors ${!isGujarati ? activeColor : inactiveColor}`}>
+        {isGujarati ? 'અં' : 'EN'}
+      </span>
       <div className={`relative w-10 h-5 rounded-full transition-colors duration-300 ${isGujarati ? 'bg-primary' : trackInactive}`}>
         <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all duration-300 ${isGujarati ? 'left-5' : 'left-0.5'}`} />
       </div>
-      <span className={`text-[10px] font-bold transition-colors ${isGujarati ? activeColor : inactiveColor}`}>GU</span>
+      <span className={`text-[10px] font-bold transition-colors ${isGujarati ? activeColor : inactiveColor}`}>
+        {isGujarati ? 'ગુ' : 'GU'}
+      </span>
     </button>
   )
+}
+
+LanguageToggle.propTypes = {
+  light: PropTypes.bool,
 }

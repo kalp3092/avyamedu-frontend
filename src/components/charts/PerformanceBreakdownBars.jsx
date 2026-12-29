@@ -1,11 +1,13 @@
+import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 export default function PerformanceBreakdownBars({ highest, average, lowest, passRate, height = 150 }) {
+  const { t } = useTranslation();
   const data = [
-    { name: 'Highest', value: highest },
-    { name: 'Average', value: average },
-    { name: 'Lowest', value: lowest },
-    { name: 'Pass %', value: passRate },
+    { name: t('common.highest'), value: highest },
+    { name: t('common.average'), value: average },
+    { name: t('common.lowest'), value: lowest },
+    { name: t('common.passRate'), value: passRate },
   ];
 
   const CustomTooltip = ({ active, payload }) => {

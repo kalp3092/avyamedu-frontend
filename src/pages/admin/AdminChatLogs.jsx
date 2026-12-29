@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import { getDateLocale } from '../../utils/dateFormat'
 
 export default function AdminChatLogs() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const navigate = useNavigate()
   const [logs, setLogs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -48,7 +50,7 @@ export default function AdminChatLogs() {
     if (!dateStr) return ''
     try {
       const date = new Date(dateStr)
-      return date.toLocaleString('en-IN', {
+      return date.toLocaleString(locale, {
         timeZone: 'Asia/Kolkata',
         day: '2-digit',
         month: 'short',

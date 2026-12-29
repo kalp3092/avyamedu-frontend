@@ -30,8 +30,6 @@ export default function TopBar({ onNotificationClick }) {
     }
   }
 
-  // Shared with NotificationCenter so marking something read here reflects
-  // instantly instead of waiting on the poll interval.
   const { unreadCount } = useNotifications()
 
   const [studentStats, setStudentStats] = useState(null)
@@ -50,11 +48,13 @@ export default function TopBar({ onNotificationClick }) {
     if (user && role === 'student') {
       fetchStudentStats()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, role])
 
   const score = studentStats?.average_score ?? 85.0
   const tier = score >= 90 ? t('topbar.legendTier') : score >= 80 ? t('topbar.eliteTier') : t('topbar.aspirantTier')
 
+  const getRoleLabel = (r) => t(`roles.${r}`, { defaultValue: r })
 
   return (
     <header className="w-full top-0 sticky z-40 bg-surface flex justify-between items-center px-container-padding-mobile py-stack-sm shadow-sm">
@@ -67,12 +67,12 @@ export default function TopBar({ onNotificationClick }) {
             } else if (role === 'teacher') {
               navigate('/teacher/settings')
             } else {
-              navigate(`/${role}/settings`) // Redirect to the renamed Account page
+              navigate(`/${role}/settings`)
             }
           }}
         >
           {user?.avatar || user?.org_logo_url ? (
-            <img src={user.avatar || user.org_logo_url} alt={user?.org_name || user?.first_name || 'Organization'} className="w-full h-full object-cover" />
+            <img src={user.avatar || user.org_logo_url} alt={user?.org_name || user?.first_name || t('topbar.organization')} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full bg-primary-fixed flex items-center justify-center">
               <span className="text-primary font-bold text-sm">
@@ -84,7 +84,7 @@ export default function TopBar({ onNotificationClick }) {
         <div className="flex flex-col text-left">
           <div className="flex items-center gap-2">
             <h1 className="text-base font-bold text-primary tracking-tight leading-tight">
-              {user ? `${user.first_name} ${user.last_name || ''}`.trim() : 'User'}
+              {user ? `${user.first_name} ${user.last_name || ''}`.trim() : t('common.user')}
             </h1>
             {role === 'student' && (
               <div className="bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded-full flex items-center gap-1 shadow-sm text-[9px] font-bold shrink-0">
@@ -103,7 +103,7 @@ export default function TopBar({ onNotificationClick }) {
           </p>
         </div>
       </div>
-      
+
       <div className="flex items-center gap-1.5 relative">
         {linkedProfiles.length === 1 && (
           <button
@@ -114,9 +114,9 @@ export default function TopBar({ onNotificationClick }) {
           >
             <Icon name="swap_horiz" className="text-[16px] text-primary" />
             <span className="hidden sm:inline">
-              Switch to {linkedProfiles[0].role === 'admin' ? 'Admin' : linkedProfiles[0].role === 'teacher' ? 'Teacher' : linkedProfiles[0].role}
+              {t('topbar.switchToRole', { role: getRoleLabel(linkedProfiles[0].role) })}
             </span>
-            <span className="sm:hidden capitalize">{linkedProfiles[0].role}</span>
+            <span className="sm:hidden">{getRoleLabel(linkedProfiles[0].role)}</span>
           </button>
         )}
 
@@ -129,7 +129,7 @@ export default function TopBar({ onNotificationClick }) {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-primary/10 border border-outline-variant/50 text-xs font-bold text-on-surface transition-colors cursor-pointer"
             >
               <Icon name="swap_horiz" className="text-[16px] text-primary" />
-              <span>Switch Role</span>
+              <span>{t('topbar.switchRole')}</span>
             </button>
             {switchMenuOpen && (
               <div className="absolute right-0 mt-2 w-56 bg-surface rounded-2xl shadow-lg border border-outline-variant/40 p-2 z-50 space-y-1">
@@ -140,7 +140,7 @@ export default function TopBar({ onNotificationClick }) {
                     onClick={() => handleQuickSwitch(p)}
                     className="w-full text-left px-3 py-2 rounded-xl hover:bg-surface-container-low flex items-center justify-between text-xs font-bold text-on-surface cursor-pointer"
                   >
-                    <span className="capitalize">{p.role}</span>
+                    <span>{getRoleLabel(p.role)}</span>
                     <span className="text-on-surface-variant font-medium truncate ml-2">{p.full_name}</span>
                   </button>
                 ))}
@@ -149,7 +149,6 @@ export default function TopBar({ onNotificationClick }) {
           </div>
         )}
 
-        {/* Notifications Icon with Unread Badge count */}
         <div className="relative">
           <button
             onClick={() => onNotificationClick ? onNotificationClick() : navigate(`/${role}/notifications`)}
@@ -157,7 +156,7 @@ export default function TopBar({ onNotificationClick }) {
           >
             <Icon name="notifications" />
           </button>
-          
+
           {unreadCount > 0 && (
             <span className="absolute top-1 right-1 bg-error text-on-error font-extrabold text-[8px] min-w-[15px] h-[15px] px-1 rounded-full flex items-center justify-center border border-surface shadow-sm animate-pulse pointer-events-none">
               {unreadCount}

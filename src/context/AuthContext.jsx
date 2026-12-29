@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import PropTypes from 'prop-types'
 import i18n from '../i18n'
 import api from '../api/axios'
 
@@ -136,6 +137,26 @@ export function AuthProvider({ children }) {
     syncSavedAccount(nextUser, null, null, { upsert: false })
     return nextUser
   }, [])
+
+  const updateCredentialsSession = useCallback((data) => {
+    const rawUser = data?.user && typeof data.user === 'object' ? data.user : (data?.id ? data : null)
+    if (!rawUser || Array.isArray(rawUser)) return null
+    const nextUser = {
+      ...rawUser,
+      org_id: rawUser.org_id ?? data?.organization?.id ?? null,
+      org_name: rawUser.org_name ?? data?.organization?.name ?? null,
+      org_logo_url: rawUser.org_logo_url ?? data?.organization?.logo_url ?? null,
+    }
+    const nextAccess = data?.access_token || data?.access || localStorage.getItem('access_token')
+    const nextRefresh = data?.refresh_token || data?.refresh || localStorage.getItem('refresh_token')
+    if (nextAccess) localStorage.setItem('access_token', nextAccess)
+    if (nextRefresh) localStorage.setItem('refresh_token', nextRefresh)
+    localStorage.setItem('user', JSON.stringify(nextUser))
+    setUser(nextUser)
+    syncSavedAccount(nextUser, nextAccess, nextRefresh, { upsert: false })
+    fetchLinkedProfiles()
+    return nextUser
+  }, [fetchLinkedProfiles])
 
   // Persists the language choice to this account's own profile (not just
   // this device) and updates the cached user so the switch takes effect
@@ -312,12 +333,17 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, linkedProfiles, login, logout, switchAccount, switchRole, addAccount, refreshUser, updateUser, changeLanguage }}>
+    <AuthContext.Provider value={{ user, loading, linkedProfiles, login, logout, switchAccount, switchRole, addAccount, refreshUser, updateUser, updateCredentialsSession, changeLanguage }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
+AuthProvider.propTypes = {
+  children: PropTypes.node,
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   return useContext(AuthContext)
 }

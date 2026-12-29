@@ -378,7 +378,7 @@ export default function AdminManagement() {
                     onClick={() => setIsModalOpen(false)}
                     className="px-4 py-2 border border-outline text-xs text-on-surface-variant rounded-xl cursor-pointer bg-transparent"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button 
                     type="submit" 

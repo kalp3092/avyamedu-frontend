@@ -5,9 +5,10 @@ import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import { formatLocalizedDate } from '../../utils/dateFormat'
 
 export default function TeacherProfileDashboard() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const navigate = useNavigate()
 
@@ -30,7 +31,7 @@ export default function TeacherProfileDashboard() {
   }, [])
 
   const memberSince = stats?.member_since
-    ? new Date(stats.member_since).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    ? formatLocalizedDate(stats.member_since, i18n?.language || 'en', { month: 'long', year: 'numeric' })
     : null
 
   return (

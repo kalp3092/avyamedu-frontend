@@ -5,9 +5,11 @@ import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import { formatLocalizedDate } from '../../utils/dateFormat'
 
 export default function StudentAttendanceReport() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n?.language || 'en'
   const { user } = useAuth()
   const navigate = useNavigate()
   
@@ -43,15 +45,7 @@ export default function StudentAttendanceReport() {
   const attendancePct = stats?.percentage ?? 94.2
   const rating = attendancePct >= 90 ? t('studentAttendanceReport.excellentRating') : attendancePct >= 75 ? t('studentAttendanceReport.satisfactory') : t('studentAttendanceReport.needsReview')
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return ''
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    } catch {
-      return dateStr
-    }
-  }
+  const formatDate = (dateStr) => formatLocalizedDate(dateStr, lang)
 
   const filteredRecords = records.filter((r) => {
     const matchesSearch = (r.subject || '').toLowerCase().includes(searchQuery.toLowerCase()) || 

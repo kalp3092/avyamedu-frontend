@@ -5,9 +5,11 @@ import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
+import { formatLocalizedDate, getDateLocale } from '../../utils/dateFormat'
 
 export default function StudentProfile() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n?.language || 'en'
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -98,10 +100,11 @@ export default function StudentProfile() {
   // Sept/Oct/Nov bars.
   function monthlyAttendance() {
     const now = new Date()
+    const locale = getDateLocale(lang)
     const months = []
     for (let i = 3; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleDateString('en-US', { month: 'short' }) })
+      months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleDateString(locale, { month: 'short' }) })
     }
     const buckets = Object.fromEntries(months.map(m => [m.key, { present: 0, total: 0 }]))
     attendanceRecords.forEach(r => {
@@ -118,15 +121,7 @@ export default function StudentProfile() {
     }))
   }
 
-  const formatDate = (dateStr) => {
-    if (!dateStr) return ''
-    try {
-      const date = new Date(dateStr)
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    } catch {
-      return dateStr
-    }
-  }
+  const formatDate = (dateStr) => formatLocalizedDate(dateStr, lang)
 
   return (
     <DashboardLayout hideTopBar={true}>
@@ -173,7 +168,7 @@ export default function StudentProfile() {
           </div>
           <div className="text-center md:text-left flex-1">
             <h2 className="font-headline-lg-mobile md:font-headline-lg text-headline-lg-mobile md:text-headline-lg text-on-surface font-bold">
-              {studentInfo?.full_name || 'Alex Johnson'}
+              {studentInfo?.full_name || t('studentDashboard.greetingName')}
             </h2>
             <div className="flex flex-wrap justify-center md:justify-start gap-2 mt-2">
               <span className="px-3 py-1 bg-primary-container text-on-primary-container text-xs font-semibold rounded-full">

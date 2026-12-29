@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { getDateLocale } from '../../utils/dateFormat'
 import { useAuth } from '../../context/AuthContext'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import ConversationSidebar from '../../components/chat/ConversationSidebar'
@@ -8,7 +9,8 @@ import api from '../../api/axios'
 import Icon from '../../components/common/Icon'
 
 export default function ChatConversation() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const { conversationId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -293,7 +295,7 @@ export default function ChatConversation() {
     if (!timeStr) return ''
     try {
       const date = new Date(timeStr)
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
     } catch (e) {
       return ''
     }
@@ -323,7 +325,7 @@ export default function ChatConversation() {
 
       if (date.toDateString() === now.toDateString()) return t('chatConversation.today')
       if (date.toDateString() === yesterday.toDateString()) return t('chatConversation.yesterday')
-      return date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+      return date.toLocaleDateString(locale, { weekday: 'long', month: 'short', day: 'numeric' })
     }
 
     return Object.keys(groups).map(dateStr => (
@@ -604,7 +606,7 @@ export default function ChatConversation() {
                   )}
                   <div className="text-left flex-1 min-w-0 pr-4">
                     <p className="text-[9px] font-bold text-on-surface truncate leading-tight">{sf.name}</p>
-                    <p className="text-[7px] text-outline font-semibold uppercase">{(sf.file.size / 1024).toFixed(0)} KB</p>
+                    <p className="text-[7px] text-outline font-semibold uppercase">{(sf.file.size / 1024).toFixed(0)} {t('chatConversation.kb')}</p>
                   </div>
                   <button
                     type="button"

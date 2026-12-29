@@ -22,6 +22,15 @@ export default function UserManagement() {
   const [classFormError, setClassFormError] = useState(null)
   const [classSubmitting, setClassSubmitting] = useState(false)
 
+  // Assign Subjects & Teachers modal state (Classes tab)
+  const [assignClassModalOpen, setAssignClassModalOpen] = useState(false)
+  const [assigningClass, setAssigningClass] = useState(null)
+  const [classAssignSubjects, setClassAssignSubjects] = useState([])
+  const [classAssignTeachers, setClassAssignTeachers] = useState({})
+  const [assignCustomSubject, setAssignCustomSubject] = useState('')
+  const [assignError, setAssignError] = useState(null)
+  const [assignSubmitting, setAssignSubmitting] = useState(false)
+
   // No hardcoded fallback here on purpose: showing class options that don't
   // actually exist in Academics is exactly what let a teacher end up
   // "assigned" to phantom classes before. Empty means empty.
@@ -109,15 +118,16 @@ export default function UserManagement() {
   const [classAssignments, setClassAssignments] = useState([])
 
   // Load teachers for student-teacher mapping
-  useEffect(() => {
-    async function loadTeachers() {
-      try {
-        const res = await api.get('/teachers')
-        setTeachersList(res.data || [])
-      } catch (err) {
-        console.error('Failed to load teachers for mappings:', err)
-      }
+  const loadTeachers = async () => {
+    try {
+      const res = await api.get('/teachers')
+      setTeachersList(res.data || [])
+    } catch (err) {
+      console.error('Failed to load teachers for mappings:', err)
     }
+  }
+
+  useEffect(() => {
     loadTeachers()
   }, [])
 
@@ -160,6 +170,74 @@ export default function UserManagement() {
       setClassFormError(err.response?.data?.detail || t('userManagement.failedToAddClass'))
     } finally {
       setClassSubmitting(false)
+    }
+  }
+
+  const handleOpenAssignClassModal = (cls) => {
+    const existing = cls.assignments || []
+    const subs = []
+    const teacherMap = {}
+    for (const a of existing) {
+      if (a.subject && !subs.includes(a.subject)) {
+        subs.push(a.subject)
+      }
+      if (a.subject && a.teacher_id) {
+        teacherMap[a.subject] = a.teacher_id
+      }
+    }
+    setAssigningClass(cls)
+    setClassAssignSubjects(subs)
+    setClassAssignTeachers(teacherMap)
+    setAssignCustomSubject('')
+    setAssignError(null)
+    setAssignClassModalOpen(true)
+  }
+
+  const handleToggleAssignClassSubject = (sub) => {
+    setClassAssignSubjects(prev => {
+      if (prev.includes(sub)) {
+        setClassAssignTeachers(tPrev => {
+          const next = { ...tPrev }
+          delete next[sub]
+          return next
+        })
+        return prev.filter(s => s !== sub)
+      }
+      return [...prev, sub]
+    })
+  }
+
+  const handleAddCustomAssignSubject = () => {
+    const trimmed = assignCustomSubject.trim()
+    if (!trimmed) return
+    if (!AVAILABLE_SUBJECTS.includes(trimmed)) {
+      setCustomSubjects(prev => [...prev, trimmed])
+    }
+    if (!classAssignSubjects.includes(trimmed)) {
+      setClassAssignSubjects(prev => [...prev, trimmed])
+    }
+    setAssignCustomSubject('')
+  }
+
+  const handleSaveClassAssignments = async (e) => {
+    e.preventDefault()
+    if (!assigningClass) return
+    setAssignSubmitting(true)
+    setAssignError(null)
+    try {
+      const payload = {
+        assignments: classAssignSubjects.map(sub => ({
+          subject: sub,
+          teacher_id: classAssignTeachers[sub] || null
+        }))
+      }
+      await api.put(`/classes/${assigningClass.id}/assignments`, payload)
+      setAssignClassModalOpen(false)
+      await Promise.all([fetchClasses(), loadTeachers()])
+    } catch (err) {
+      setAssignError(err.response?.data?.detail || t('userManagement.failedToSaveAssignments'))
+    } finally {
+      setAssignSubmitting(false)
     }
   }
 
@@ -610,7 +688,7 @@ export default function UserManagement() {
     if (importRole === 'student') {
       if (importClassMode === 'existing') {
         if (!importSelectedClass) {
-          setImportError('Please select a target class for the imported students.')
+          setImportError(t('userManagement.selectTargetClassError'))
           return
         }
         const [g, s] = importSelectedClass.split('|')
@@ -618,7 +696,7 @@ export default function UserManagement() {
         targetSection = (s || '').trim().toUpperCase()
       } else {
         if (!importNewGrade.trim() || !importNewSection.trim()) {
-          setImportError('Please enter both Grade and Section for the new class.')
+          setImportError(t('userManagement.enterGradeAndSectionError'))
           return
         }
         targetGrade = importNewGrade.trim()
@@ -685,7 +763,7 @@ export default function UserManagement() {
       link.remove()
       URL.revokeObjectURL(url)
     } catch {
-      setImportError('Could not download the template. Please try again.')
+      setImportError(t('userManagement.templateDownloadFailed'))
     }
   }
 
@@ -810,23 +888,48 @@ export default function UserManagement() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {classesList.map(cls => (
-                <div key={cls.id} className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/20 shadow-xs flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                    {cls.grade}-{cls.section}
+                <div key={cls.id} className="bg-surface-container-lowest p-4 rounded-2xl border border-outline-variant/20 shadow-xs flex flex-col gap-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
+                      {cls.grade}-{cls.section}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-bold text-on-surface">{t('userManagement.classLabel', { grade: cls.grade, section: cls.section })}</h4>
+                      <p className="text-[10px] text-outline font-semibold mt-0.5">
+                        {t('userManagement.studentsCount', { count: cls.student_count, plural: cls.student_count === 1 ? '' : 's' })} • {t('userManagement.teachersCount', { count: cls.teacher_count, plural: cls.teacher_count === 1 ? '' : 's' })} • {t('userManagement.subjectsCount', { count: cls.subject_count || 0, plural: (cls.subject_count || 0) === 1 ? '' : 's' })}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleOpenAssignClassModal(cls)}
+                        className="p-2 hover:bg-primary/10 text-primary rounded-xl border-none bg-transparent cursor-pointer transition-colors flex items-center justify-center"
+                        title={t('userManagement.assignSubjectsAndTeachers')}
+                      >
+                        <Icon name="menu_book" className="text-base" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteClass(cls)}
+                        className="p-2 hover:bg-error/10 text-error rounded-xl border-none bg-transparent cursor-pointer transition-colors flex items-center justify-center"
+                        title={t('userManagement.deleteClass')}
+                      >
+                        <Icon name="delete" className="text-base" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="font-bold text-on-surface">{t('userManagement.classLabel', { grade: cls.grade, section: cls.section })}</h4>
-                    <p className="text-[10px] text-outline font-semibold mt-0.5">
-                      {t('userManagement.studentsCount', { count: cls.student_count, plural: cls.student_count === 1 ? '' : 's' })} • {t('userManagement.teachersCount', { count: cls.teacher_count, plural: cls.teacher_count === 1 ? '' : 's' })}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleDeleteClass(cls)}
-                    className="p-2 hover:bg-error/10 text-error rounded-xl border-none bg-transparent cursor-pointer transition-colors flex items-center justify-center shrink-0"
-                    title={t('userManagement.deleteClass')}
-                  >
-                    <Icon name="delete" className="text-base" />
-                  </button>
+                  {(cls.assignments?.length > 0) && (
+                    <div className="flex flex-wrap gap-1 pt-1 border-t border-outline-variant/15">
+                      {cls.assignments.slice(0, 4).map(a => (
+                        <span key={a.subject} className="px-2 py-0.5 rounded-lg bg-surface-container text-on-surface-variant text-[10px] font-semibold">
+                          {a.subject}{a.teacher_name ? ` • ${a.teacher_name}` : ''}
+                        </span>
+                      ))}
+                      {cls.assignments.length > 4 && (
+                        <span className="px-2 py-0.5 rounded-lg bg-surface-container text-outline text-[10px] font-semibold">
+                          +{cls.assignments.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1009,7 +1112,7 @@ export default function UserManagement() {
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-bold text-on-surface flex items-center gap-1.5">
                         <Icon name="school" className="text-primary text-sm" />
-                        Target Class for Import <span className="text-error">*</span>
+                        {t('userManagement.targetClassForImport')} <span className="text-error">*</span>
                       </label>
                       <div className="flex bg-surface-container border border-outline-variant/40 rounded-xl p-0.5 text-[10px] font-bold">
                         <button
@@ -1021,7 +1124,7 @@ export default function UserManagement() {
                               : 'bg-transparent text-outline hover:text-on-surface'
                           }`}
                         >
-                          Select Class
+                          {t('userManagement.selectClassBtn')}
                         </button>
                         <button
                           type="button"
@@ -1032,7 +1135,7 @@ export default function UserManagement() {
                               : 'bg-transparent text-outline hover:text-on-surface'
                           }`}
                         >
-                          + Create New
+                          {t('userManagement.createNewBtn')}
                         </button>
                       </div>
                     </div>
@@ -1046,26 +1149,26 @@ export default function UserManagement() {
                             className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-bold outline-none focus:border-primary text-on-surface"
                             required
                           >
-                            <option value="">-- Choose Class --</option>
+                            <option value="">{t('userManagement.chooseClassOption')}</option>
                             {classesList.map((cls) => (
                               <option key={cls.id || `${cls.grade}-${cls.section}`} value={`${cls.grade}|${cls.section}`}>
-                                Class {cls.grade} - Section {cls.section} ({cls.student_count || 0} students)
+                                {t('userManagement.classSectionStudentsOption', { grade: cls.grade, section: cls.section, count: cls.student_count || 0 })}
                               </option>
                             ))}
                           </select>
                         ) : (
                           <div className="text-[11px] text-outline p-2 bg-surface rounded-xl border border-dashed border-outline-variant text-center">
-                            No classes exist yet. Click <span className="font-bold text-primary cursor-pointer" onClick={() => setImportClassMode('new')}>+ Create New</span> above to create one.
+                            {t('userManagement.noClassesExistYetPrefix')} <span className="font-bold text-primary cursor-pointer" onClick={() => setImportClassMode('new')}>{t('userManagement.createNewBtn')}</span> {t('userManagement.noClassesExistYetSuffix')}
                           </div>
                         )}
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="text-[9px] text-outline font-bold uppercase block mb-1">Grade / Standard *</label>
+                          <label className="text-[9px] text-outline font-bold uppercase block mb-1">{t('userManagement.gradeStandardLabel')} *</label>
                           <input
                             type="text"
-                            placeholder="e.g. 10"
+                            placeholder={t('userManagement.gradePlaceholder')}
                             value={importNewGrade}
                             onChange={(e) => setImportNewGrade(e.target.value)}
                             className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-bold outline-none focus:border-primary text-on-surface"
@@ -1073,10 +1176,10 @@ export default function UserManagement() {
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] text-outline font-bold uppercase block mb-1">Section *</label>
+                          <label className="text-[9px] text-outline font-bold uppercase block mb-1">{t('userManagement.section')} *</label>
                           <input
                             type="text"
-                            placeholder="e.g. A"
+                            placeholder={t('userManagement.sectionPlaceholderA')}
                             value={importNewSection}
                             onChange={(e) => setImportNewSection(e.target.value.toUpperCase())}
                             className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-bold outline-none focus:border-primary text-on-surface uppercase"
@@ -1088,7 +1191,7 @@ export default function UserManagement() {
 
                     <p className="text-[9.5px] text-outline font-medium flex items-center gap-1">
                       <Icon name="info" className="text-xs text-primary shrink-0" />
-                      All students in the spreadsheet will be added to this class. Sibling students sharing parent mobile numbers are supported.
+                      {t('userManagement.bulkImportClassHint')}
                     </p>
                   </div>
                 )}
@@ -1103,7 +1206,7 @@ export default function UserManagement() {
                     required
                   />
                   <p className="text-[9px] text-outline mt-1 font-semibold">
-                    Use the template so the columns match exactly. Files with other columns are rejected.
+                    {t('userManagement.useTemplateHint')}
                   </p>
                   <button
                     type="button"
@@ -1111,17 +1214,17 @@ export default function UserManagement() {
                     className="self-start mt-1 flex items-center gap-1 text-[11px] font-bold text-primary hover:underline cursor-pointer bg-transparent border-none p-0"
                   >
                     <Icon name="download" className="text-sm" />
-                    Download {importRole === 'student' ? 'students' : 'teachers'} template
+                    {importRole === 'student' ? t('userManagement.downloadStudentsTemplate') : t('userManagement.downloadTeachersTemplate')}
                   </button>
                 </div>
 
                 {importResult && (
                   <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-[11px] font-bold space-y-1.5">
-                    <p className="text-center">{importResult.imported_count} imported, {importResult.failed_count} skipped</p>
+                    <p className="text-center">{t('userManagement.importSummary', { imported: importResult.imported_count, failed: importResult.failed_count })}</p>
                     {importResult.errors?.length > 0 && (
                       <ul className="max-h-40 overflow-y-auto space-y-1 text-error font-semibold text-[10.5px] list-none p-0 m-0">
                         {importResult.errors.map((er, i) => (
-                          <li key={i}>Row {er.row} ({er.name}): {er.message}</li>
+                          <li key={i}>{t('userManagement.importRowError', { row: er.row, name: er.name, message: er.message })}</li>
                         ))}
                       </ul>
                     )}
@@ -1150,7 +1253,7 @@ export default function UserManagement() {
                     {importing ? (
                       <>
                         <Icon name="sync" className="animate-spin text-sm" />
-                        <span>{importProgress ? `Importing ${importProgress}` : t('userManagement.uploading')}</span>
+                        <span>{importProgress ? t('userManagement.importingProgress', { progress: importProgress }) : t('userManagement.uploading')}</span>
                       </>
                     ) : (
                       <>
@@ -1226,6 +1329,125 @@ export default function UserManagement() {
                     className="px-5 py-2.5 bg-primary text-on-primary hover:opacity-95 disabled:opacity-40 rounded-xl text-xs font-bold cursor-pointer border-none shadow-sm"
                   >
                     {classSubmitting ? t('userManagement.adding') : t('userManagement.addClass')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Assign Subjects & Teachers to Class */}
+        {assignClassModalOpen && assigningClass && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fadeIn">
+            <div className="bg-surface-container-lowest p-6 rounded-[28px] border border-outline-variant shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto animate-slideUp text-left space-y-4">
+              <div className="flex justify-between items-center border-b border-outline-variant/20 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
+                    <Icon name="menu_book" className="text-primary" />
+                    {t('userManagement.assignSubjectsAndTeachers')}
+                  </h3>
+                  <p className="text-[11px] text-outline font-medium mt-0.5">
+                    {t('userManagement.assignSubjectsSubtitle', {
+                      cls: `${assigningClass.grade}-${assigningClass.section}`,
+                      count: assigningClass.student_count || 0
+                    })}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setAssignClassModalOpen(false)}
+                  className="hover:bg-surface-container-high p-1 rounded-full cursor-pointer text-outline border-none bg-transparent"
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveClassAssignments} className="space-y-4">
+                <div className="flex flex-col gap-2">
+                  <label className="text-[10px] text-outline font-bold uppercase">{t('userManagement.selectSubjects')}</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[...new Set([...AVAILABLE_SUBJECTS, ...classAssignSubjects])].sort().map(sub => {
+                      const active = classAssignSubjects.includes(sub)
+                      return (
+                        <button
+                          key={sub}
+                          type="button"
+                          onClick={() => handleToggleAssignClassSubject(sub)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-primary text-on-primary border-primary'
+                              : 'bg-surface-container-low text-on-surface border-outline-variant hover:border-primary/50'
+                          }`}
+                        >
+                          {sub}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="flex gap-2 mt-1">
+                    <input
+                      type="text"
+                      placeholder={t('userManagement.addCustomSubject')}
+                      value={assignCustomSubject}
+                      onChange={(e) => setAssignCustomSubject(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustomAssignSubject(); } }}
+                      className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface-container-low text-xs font-semibold focus:outline-none focus:border-primary text-on-surface"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomAssignSubject}
+                      className="px-3.5 py-2 bg-secondary-container text-on-secondary-container rounded-xl text-xs font-bold border-none cursor-pointer"
+                    >
+                      {t('userManagement.add')}
+                    </button>
+                  </div>
+                </div>
+
+                {classAssignSubjects.length > 0 && (
+                  <div className="flex flex-col gap-2 border-t border-outline-variant/20 pt-3">
+                    <label className="text-[10px] text-outline font-bold uppercase">{t('userManagement.assignTeachersToSubjects')}</label>
+                    <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      {classAssignSubjects.map(sub => (
+                        <div key={sub} className="flex items-center gap-2 bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/30">
+                          <span className="text-xs font-bold text-on-surface w-36 truncate" title={sub}>{sub}</span>
+                          <select
+                            value={classAssignTeachers[sub] || ''}
+                            onChange={(e) => setClassAssignTeachers(prev => ({ ...prev, [sub]: e.target.value }))}
+                            className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface-container-lowest text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
+                          >
+                            <option value="">{t('userManagement.noTeacherAssigned')}</option>
+                            {teachersList.map(teacher => (
+                              <option key={teacher.id} value={teacher.id}>
+                                {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
+                                {(teacher.subjects || []).includes(sub) ? ' ★' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {assignError && (
+                  <div className="p-3 bg-error-container/20 border border-error/25 text-error rounded-xl text-[10px] font-bold text-center">
+                    {assignError}
+                  </div>
+                )}
+
+                <div className="flex gap-2 justify-end border-t border-outline-variant/20 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setAssignClassModalOpen(false)}
+                    className="px-4 py-2.5 border border-outline hover:bg-surface-container text-xs font-bold rounded-xl cursor-pointer bg-transparent"
+                  >
+                    {t('userManagement.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={assignSubmitting}
+                    className="px-5 py-2.5 bg-primary text-on-primary hover:opacity-95 disabled:opacity-40 rounded-xl text-xs font-bold cursor-pointer border-none shadow-sm"
+                  >
+                    {assignSubmitting ? t('userManagement.saving') : t('userManagement.saveAssignments')}
                   </button>
                 </div>
               </form>
@@ -1530,7 +1752,7 @@ export default function UserManagement() {
                             <button
                               type="button"
                               onClick={() => {
-                                const newSub = window.prompt('Enter new subject name:')
+                                const newSub = window.prompt(t('userManagement.enterNewSubjectName'))
                                 if (newSub && newSub.trim()) {
                                   const s = newSub.trim()
                                   setCustomSubjects(prev => [...new Set([...prev, s])])
@@ -1541,7 +1763,7 @@ export default function UserManagement() {
                               }}
                               className="text-[10px] text-primary font-bold hover:underline cursor-pointer"
                             >
-                              + Add Subject
+                              {t('userManagement.addSubjectBtn')}
                             </button>
                           )}
                         </div>

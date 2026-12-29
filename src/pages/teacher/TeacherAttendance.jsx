@@ -7,6 +7,7 @@ import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
 import LanguageToggle from '../../components/common/LanguageToggle'
 import { COMPLAINT_CATEGORIES, CUSTOM_COMPLAINT_TITLE_EN, CUSTOM_COMPLAINT_TITLE_GU } from '../../constants/complaintData'
+import { getDateLocale } from '../../utils/dateFormat'
 
 export default function TeacherAttendance() {
   const { user } = useAuth()
@@ -166,7 +167,7 @@ export default function TeacherAttendance() {
           complaint_type: finalComplaints.length > 0 ? 'Teacher Remark' : '',
           complaint_text: finalComplaints.join('\n'),
         })
-        setMarkingMessage(`Remarks saved for ${complaintModalStudent.full_name}`)
+        setMarkingMessage(t('teacherAttendance.remarksSavedFor', { name: complaintModalStudent.full_name }))
         setMarkingMessageIsSuccess(true)
         setTimeout(() => setMarkingMessage(''), 3000)
       } catch (err) {
@@ -398,7 +399,7 @@ export default function TeacherAttendance() {
   })
   const sortedLetters = Object.keys(studentsByLetter).sort()
 
-  const formattedMarkingDate = new Date(markingDate).toLocaleDateString('en-US', {
+  const formattedMarkingDate = new Date(markingDate).toLocaleDateString(getDateLocale(isGu ? 'gu' : 'en'), {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -849,7 +850,7 @@ export default function TeacherAttendance() {
                                       <button
                                         type="button"
                                         onClick={() => handleOpenComplaintModal(student)}
-                                        title="Teacher Remarks & Complaints"
+                                        title={t('teacherAttendance.teacherRemarksComplaints')}
                                         className={`w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
                                           (studentComplaints[student.user_id] || []).length > 0
                                             ? 'bg-amber-100 text-amber-800 border border-amber-300'
@@ -1013,8 +1014,8 @@ export default function TeacherAttendance() {
                                       />
                                       <span>
                                         {(studentComplaints[student.user_id] || []).length > 0
-                                          ? `Remark (${(studentComplaints[student.user_id] || []).length})`
-                                          : 'Add Remark / Complaint'}
+                                          ? t('teacherAttendance.remarkCount', { count: (studentComplaints[student.user_id] || []).length })
+                                          : t('teacherAttendance.addRemarkComplaint')}
                                       </span>
                                     </button>
                                   </div>
@@ -1396,7 +1397,7 @@ export default function TeacherAttendance() {
               {(() => {
                 const { isOnLeave, daysSince, leave } = getLeaveInfo(selectedStudent.user_id)
                 if (!isOnLeave || daysSince <= 3) return null
-                const startLabel = new Date(leave.start_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                const startLabel = new Date(leave.start_date).toLocaleDateString(getDateLocale(isGu ? 'gu' : 'en'), { month: 'short', day: 'numeric' })
                 return (
                   <div className="flex items-center gap-2.5 bg-error/10 border border-error/25 rounded-2xl p-3.5 mb-6">
                     <Icon name="sick" className="text-error text-xl shrink-0" />
@@ -1603,10 +1604,14 @@ export default function TeacherAttendance() {
                 <div>
                   <h3 className="text-base font-bold text-on-surface flex items-center gap-2">
                     <Icon name="report_problem" className="text-amber-500" />
-                    Teacher Remarks & Complaints
+                    {t('teacherAttendance.teacherRemarksComplaints')}
                   </h3>
                   <p className="text-xs text-on-surface-variant font-semibold mt-0.5">
-                    {complaintModalStudent.full_name} · Roll #{complaintModalStudent.roll_number || '-'} · Class {selectedClass}
+                    {t('teacherAttendance.remarkStudentMeta', {
+                      name: complaintModalStudent.full_name,
+                      roll: complaintModalStudent.roll_number || '-',
+                      cls: selectedClass,
+                    })}
                   </p>
                 </div>
                 <button
@@ -1640,7 +1645,7 @@ export default function TeacherAttendance() {
                         </div>
                         {catSelectedCount > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold">
-                            {catSelectedCount} selected
+                            {t('teacherAttendance.nSelected', { count: catSelectedCount })}
                           </span>
                         )}
                       </div>
@@ -1700,7 +1705,7 @@ export default function TeacherAttendance() {
                   }}
                   className="px-4 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 border-none bg-transparent cursor-pointer"
                 >
-                  Clear All
+                  {t('teacherAttendance.clearAll')}
                 </button>
                 <div className="flex gap-2">
                   <button
@@ -1708,14 +1713,14 @@ export default function TeacherAttendance() {
                     onClick={() => setComplaintModalStudent(null)}
                     className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 border-none bg-transparent cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                   <button
                     type="button"
                     onClick={handleSaveComplaints}
                     className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary hover:bg-primary/90 border-none cursor-pointer shadow-sm active:scale-95 transition-all"
                   >
-                    Save Remarks & Complaints
+                    {t('teacherAttendance.saveRemarksComplaints')}
                   </button>
                 </div>
               </div>

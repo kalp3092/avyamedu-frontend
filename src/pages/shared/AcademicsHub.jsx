@@ -9,10 +9,11 @@ import StudentHomework from '../student/StudentHomework'
 import HomeworkAssignment from '../teacher/HomeworkAssignment'
 import Icon from '../../components/common/Icon'
 import DateInput from '../../components/common/DateInput'
-import { formatDateDMY, formatIsoDateDMY } from '../../utils/dateFormat'
+import { formatDateDMY, formatIsoDateDMY, getDateLocale } from '../../utils/dateFormat'
 
 export default function AcademicsHub() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -635,7 +636,7 @@ export default function AcademicsHub() {
     }
     
     return months.map(m => {
-      const monthName = m.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+      const monthName = m.toLocaleString(locale, { month: 'long', year: 'numeric' });
       
       const monthYear = m.getFullYear();
       const monthIndex = m.getMonth();
@@ -700,7 +701,7 @@ export default function AcademicsHub() {
       cells.push({
         isPadding: false,
         dayNum: d.getDate(),
-        monthLabel: d.getDate() === 1 ? d.toLocaleString('en-US', { month: 'short' }) : '',
+        monthLabel: d.getDate() === 1 ? d.toLocaleString(locale, { month: 'short' }) : '',
         status,
         dateStr: formatDateDMY(d)
       });
@@ -2750,7 +2751,7 @@ export default function AcademicsHub() {
                             <span>{t('academicsHub.detailedAttendanceReport')}</span>
                           </h2>
                           <p className="text-xs text-outline font-semibold uppercase tracking-wider mt-0.5">
-                            {reportsSelectedClass.split(' (')[0]} &bull; {formatIsoDateDMY(reportsStartDate)} to {formatIsoDateDMY(reportsEndDate)}
+                            {reportsSelectedClass.split(' (')[0]} &bull; {t('academicsHub.dateRange', { start: formatIsoDateDMY(reportsStartDate), end: formatIsoDateDMY(reportsEndDate) })}
                           </p>
                         </div>
                       </div>
@@ -3036,7 +3037,7 @@ export default function AcademicsHub() {
                 <div className="absolute inset-0 pointer-events-none flex flex-wrap items-center justify-center gap-16 overflow-hidden opacity-[0.03] select-none">
                   {Array.from({ length: 24 }).map((_, i) => (
                     <span key={i} className="text-xs font-black rotate-[-25deg] tracking-widest uppercase">
-                      {user?.org_name ? `${user.org_name} Secure Preview` : t('academicsHub.educoreSecurePreviewOnly')}
+                      {user?.org_name ? t('academicsHub.orgSecurePreview', { orgName: user.org_name }) : t('academicsHub.educoreSecurePreviewOnly')}
                     </span>
                   ))}
                 </div>
@@ -3051,7 +3052,7 @@ export default function AcademicsHub() {
                     return (
                       <img 
                         src={getAttachmentUrl(viewingMaterial.file_url)} 
-                        alt="Study Resource" 
+                        alt={t('academicsHub.studyResourceAlt')} 
                         className="max-h-[80vh] object-contain rounded-2xl shadow-sm border border-outline-variant/20"
                       />
                     )
@@ -3062,7 +3063,7 @@ export default function AcademicsHub() {
                       <iframe 
                         src={getAttachmentUrl(viewingMaterial.file_url) + '#toolbar=0&navpanes=0'} 
                         className="w-full h-full border border-outline-variant/30 rounded-2xl"
-                        title="PDF Viewer"
+                        title={t('academicsHub.pdfViewerTitle')}
                       />
                     )
                   }
@@ -3092,7 +3093,7 @@ export default function AcademicsHub() {
               {/* Secure Footnote */}
               <div className="p-3 bg-surface-container-low border-t border-outline-variant/20 text-center text-[9px] font-bold text-outline uppercase tracking-wider flex items-center justify-center gap-1.5">
                 <Icon name="lock" className="text-[13px] text-primary" />
-                <span>{user?.org_name ? `Protected by ${user.org_name} Security Shield Policy` : t('academicsHub.protectedByEducoreSecurityShield')}</span>
+                <span>{user?.org_name ? t('academicsHub.protectedByOrgSecurityShield', { orgName: user.org_name }) : t('academicsHub.protectedByEducoreSecurityShield')}</span>
               </div>
 
             </div>
@@ -3231,7 +3232,7 @@ export default function AcademicsHub() {
                             {t('academicsHub.reportPeriod', { start: formatIsoDateDMY(reportsModalStartDate), end: formatIsoDateDMY(reportsModalEndDate) })}
                           </p>
                           <p className="text-[9px] text-outline font-semibold">
-                            {t('academicsHub.generatedAt', { date: formatDateDMY(new Date()), time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) })}
+                            {t('academicsHub.generatedAt', { date: formatDateDMY(new Date()), time: new Date().toLocaleTimeString((i18n?.language || 'en') === 'gu' ? 'gu-IN' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) })}
                           </p>
                         </div>
                       </div>

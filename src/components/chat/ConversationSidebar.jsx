@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { getDateLocale } from '../../utils/dateFormat'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import Icon from '../common/Icon'
 
 export default function ConversationSidebar({ activeConversationId }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const { user } = useAuth()
   const navigate = useNavigate()
   const role = user?.role || 'student'
@@ -164,9 +166,9 @@ export default function ConversationSidebar({ activeConversationId }) {
       const date = new Date(timeStr)
       const now = new Date()
       if (date.toDateString() === now.toDateString()) {
-        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
       }
-      return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+      return date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })
     } catch (e) {
       return ''
     }

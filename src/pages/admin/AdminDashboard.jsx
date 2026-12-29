@@ -10,10 +10,12 @@ import ScoreDistributionHistogram from '../../components/charts/ScoreDistributio
 import StudentRiskQuadrant from '../../components/charts/StudentRiskQuadrant'
 import SubjectHeatmap from '../../components/charts/SubjectHeatmap'
 import SystemHealthRadar from '../../components/charts/SystemHealthRadar'
+import { getDateLocale } from '../../utils/dateFormat'
 
 export default function AdminDashboard() {
   const navigate = useNavigate()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const { refreshUser } = useAuth() || {}
 
   useEffect(() => {
@@ -204,7 +206,7 @@ export default function AdminDashboard() {
                   <span className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider block truncate">{t('teacherDashboard.totalStudents')}</span>
                 </div>
                 <div className="mt-auto z-10 w-full">
-                  <h3 className="text-3xl font-black text-on-surface tracking-tight leading-none">{totalStudents.toLocaleString()}</h3>
+                  <h3 className="text-3xl font-black text-on-surface tracking-tight leading-none">{totalStudents.toLocaleString(locale)}</h3>
                 </div>
               </div>
 

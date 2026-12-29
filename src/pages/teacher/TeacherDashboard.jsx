@@ -8,10 +8,11 @@ import Icon from '../../components/common/Icon'
 import LanguageToggle from '../../components/common/LanguageToggle'
 import AttendanceCountBars from '../../components/charts/AttendanceCountBars'
 import ExplodedPieChart from '../../components/charts/ExplodedPieChart'
+import { getDateLocale, formatLocalizedTime } from '../../utils/dateFormat'
 
 export default function TeacherDashboard() {
   const { user, switchAccount, addAccount, refreshUser } = useAuth() || {}
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -263,16 +264,7 @@ export default function TeacherDashboard() {
     }
   }, [])
 
-  const formatTime = (isoString) => {
-    if (!isoString) return ''
-    const d = new Date(isoString)
-    let hrs = d.getHours()
-    const mins = d.getMinutes()
-    const ampm = hrs >= 12 ? 'PM' : 'AM'
-    hrs = hrs % 12
-    if (hrs === 0) hrs = 12
-    return `${hrs}:${mins.toString().padStart(2, '0')} ${ampm}`
-  }
+  const formatTime = (isoString) => formatLocalizedTime(isoString, i18n?.language || 'en', { hour: 'numeric', minute: '2-digit' })
 
   const todayClasses = (teacherStats?.today_schedule || []).map(e => ({
     time: formatTime(e.start_time),
@@ -296,7 +288,7 @@ export default function TeacherDashboard() {
   }, [classSubjectPairs.length])
   const cyclePair = classSubjectPairs[pairCycleIndex % Math.max(1, classSubjectPairs.length)] || null
 
-  const todayDate = new Date().toLocaleDateString('en-US', {
+  const todayDate = new Date().toLocaleDateString(getDateLocale(i18n?.language || 'en'), {
     weekday: 'long',
     month: 'short',
     day: 'numeric',

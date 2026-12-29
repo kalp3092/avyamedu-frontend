@@ -1,11 +1,10 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import api from '../../api/axios'
 import Icon from './Icon'
 
-// Settings row + confirmation dialog for deleting your own account.
-// Google Play requires an in-app way to delete an account.
-// Backend: GET /auth/me/deletion-info (what will be deleted), DELETE /auth/me (needs password).
 export default function DeleteAccountSection() {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [info, setInfo] = useState(null)
   const [password, setPassword] = useState('')
@@ -23,12 +22,11 @@ export default function DeleteAccountSection() {
       const { data } = await api.get('/auth/me/deletion-info')
       setInfo(data)
     } catch (err) {
-      setError(err.response?.data?.detail || 'Could not load account details. Please try again.')
+      setError(err.response?.data?.detail || t('deleteAccount.loadFailed'))
     }
   }
 
   const finishAndLeave = () => {
-    // Drop this account from the saved-accounts switcher, clear the session, and go to login.
     try {
       const me = JSON.parse(localStorage.getItem('user') || '{}')
       const saved = JSON.parse(localStorage.getItem('educore_saved_accounts') || '[]')
@@ -43,7 +41,7 @@ export default function DeleteAccountSection() {
   const handleDelete = async () => {
     setError('')
     if (!password) {
-      setError('Please enter your password to confirm.')
+      setError(t('deleteAccount.enterPasswordToConfirm'))
       return
     }
     setLoading(true)
@@ -51,7 +49,7 @@ export default function DeleteAccountSection() {
       await api.delete('/auth/me', { data: { password, confirm_org_name: orgName } })
       finishAndLeave()
     } catch (err) {
-      setError(err.response?.data?.detail || 'Could not delete the account. Please try again.')
+      setError(err.response?.data?.detail || t('deleteAccount.deleteFailed'))
       setLoading(false)
     }
   }
@@ -67,8 +65,8 @@ export default function DeleteAccountSection() {
         <div className="flex items-center gap-3">
           <Icon name="delete_forever" className="text-error text-xl" />
           <div className="text-left">
-            <h4 className="text-xs font-bold text-error">Delete Account</h4>
-            <p className="text-[10px] text-red-400 font-semibold mt-0.5">Permanently delete your account and data</p>
+            <h4 className="text-xs font-bold text-error">{t('deleteAccount.title')}</h4>
+            <p className="text-[10px] text-red-400 font-semibold mt-0.5">{t('deleteAccount.subtitle')}</p>
           </div>
         </div>
         <Icon name="chevron_right" className="text-red-300 group-hover:translate-x-0.5 transition-transform text-lg" />
@@ -79,25 +77,22 @@ export default function DeleteAccountSection() {
           <div className="w-full max-w-md bg-surface-container-lowest rounded-[24px] p-6 shadow-xl space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2">
               <Icon name="warning" className="text-error text-2xl" />
-              <h3 className="text-base font-black text-on-surface">Delete your account?</h3>
+              <h3 className="text-base font-black text-on-surface">{t('deleteAccount.confirmHeading')}</h3>
             </div>
 
             {isOrg ? (
               <p className="text-xs text-on-surface-variant font-semibold leading-relaxed">
-                You are the only admin of <b>{info.org_name}</b>. Deleting your account will{' '}
-                <b className="text-error">permanently delete the whole organization</b>: every teacher and student account,
-                attendance, results, homework, announcements, chats and uploaded files. This cannot be undone.
+                {t('deleteAccount.orgWarning', { orgName: info.org_name })}
               </p>
             ) : (
               <p className="text-xs text-on-surface-variant font-semibold leading-relaxed">
-                This permanently deletes your account and your personal records (attendance, results, messages and
-                notifications). Content you created for the school, such as homework and announcements, stays with the school. This cannot be undone.
+                {t('deleteAccount.userWarning')}
               </p>
             )}
 
             {isOrg && (
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-on-surface-variant">Type the organization name to confirm</label>
+                <label className="text-[11px] font-bold text-on-surface-variant">{t('deleteAccount.typeOrgName')}</label>
                 <input
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
@@ -108,7 +103,7 @@ export default function DeleteAccountSection() {
             )}
 
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-on-surface-variant">Enter your password</label>
+              <label className="text-[11px] font-bold text-on-surface-variant">{t('deleteAccount.enterYourPassword')}</label>
               <input
                 type="password"
                 value={password}
@@ -130,14 +125,14 @@ export default function DeleteAccountSection() {
                 disabled={loading}
                 className="flex-1 py-3 rounded-xl border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-container-low disabled:opacity-60"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 onClick={handleDelete}
                 disabled={loading || !info}
                 className="flex-1 py-3 rounded-xl bg-error text-white text-xs font-bold hover:opacity-90 disabled:opacity-60"
               >
-                {loading ? 'Deleting…' : isOrg ? 'Delete organization' : 'Delete my account'}
+                {loading ? t('deleteAccount.deleting') : isOrg ? t('deleteAccount.deleteOrganization') : t('deleteAccount.deleteMyAccount')}
               </button>
             </div>
           </div>

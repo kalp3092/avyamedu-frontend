@@ -209,7 +209,7 @@ export default function AdminReports() {
                     )}
                     <div>
                       <h1 className="text-2xl font-black text-gray-900 uppercase tracking-tight">
-                        {user?.org_name ? `${user.org_name} Institutional Reports` : t('adminReports.institutionalReportsHeader')}
+                        {user?.org_name ? t('adminReports.orgInstitutionalReports', { orgName: user.org_name }) : t('adminReports.institutionalReportsHeader')}
                       </h1>
                       <p className="text-xs text-gray-400 mt-0.5">{t('adminReports.generated', { date: formatDateDMY(new Date()) })}</p>
                     </div>

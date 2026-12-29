@@ -1,4 +1,4 @@
-import { formatComplaintLine } from '../../constants/complaintData'
+import { formatComplaintLine, formatComplaintType } from '../../constants/complaintData'
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -9,17 +9,19 @@ import AccountSidebar from '../../components/layout/AccountSidebar'
 import Icon from '../../components/common/Icon'
 import LanguageSelector from '../../components/common/LanguageSelector'
 import DeleteAccountSection from '../../components/common/DeleteAccountSection'
+import { formatLocalizedDate } from '../../utils/dateFormat'
+
+const PHONE_RE = /^[+\d][\d\s-]{6,18}$/
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 export default function SettingsPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout, switchAccount, addAccount, updateUser } = useAuth()
-  const { i18n } = useTranslation()
-  const isGu = (i18n.language || user?.preferred_language) === 'gu'
+  const { user, logout, switchAccount, addAccount, updateUser, updateCredentialsSession } = useAuth()
+  const { t, i18n } = useTranslation()
+  const lang = i18n.language || user?.preferred_language || 'en'
+  const isGu = lang === 'gu'
 
-  // activeView: 'menu' | 'my-academic-profile' | 'profile-details' | 'preferences' | 'support' | 'switch-profile'
-  // Pages that link into a specific section (e.g. Manage Students' sidebar)
-  // pass the target view via router state so it opens directly.
   const [activeView, setActiveView] = useState(location.state?.initialView || 'menu')
   const effectiveView = activeView === 'menu' ? 'profile-details' : activeView
 
@@ -27,12 +29,20 @@ export default function SettingsPage() {
   const [pushEnabled, setPushEnabled] = useState(true)
   const [emailEnabled, setEmailEnabled] = useState(false)
 
-  // Edit Profile form state
-  const [isEditing, setIsEditing] = useState(false)
+  // Edit Profile / Credentials form state
   const [firstName, setFirstName] = useState(user?.first_name || '')
   const [lastName, setLastName] = useState(user?.last_name || '')
+  const [email, setEmail] = useState(user?.email || '')
   const [phone, setPhone] = useState(user?.phone || '')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showCurrentPass, setShowCurrentPass] = useState(false)
+  const [showNewPass, setShowNewPass] = useState(false)
+  const [showConfirmPass, setShowConfirmPass] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [credError, setCredError] = useState('')
+  const [credSuccess, setCredSuccess] = useState('')
 
   // Switch Account States
   const [savedAccounts, setSavedAccounts] = useState([])
@@ -45,6 +55,12 @@ export default function SettingsPage() {
   const [teacherStats, setTeacherStats] = useState(null)
   const [complaints, setComplaints] = useState([])
   const [loadingComplaints, setLoadingComplaints] = useState(false)
+
+  useEffect(() => {
+    if (location.state?.initialView) {
+      setActiveView(location.state.initialView)
+    }
+  }, [location.state?.initialView])
 
   useEffect(() => {
     if (user?.role === 'student' && (activeView === 'complaints' || effectiveView === 'complaints')) {
@@ -77,13 +93,14 @@ export default function SettingsPage() {
   }, [user])
 
   const memberSince = teacherStats?.member_since
-    ? new Date(teacherStats.member_since).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    ? formatLocalizedDate(teacherStats.member_since, lang, { month: 'long', year: 'numeric' })
     : null
 
   useEffect(() => {
     if (user) {
       setFirstName(user.first_name || '')
       setLastName(user.last_name || '')
+      setEmail(user.email || '')
       setPhone(user.phone || '')
     }
   }, [user])
@@ -137,7 +154,6 @@ export default function SettingsPage() {
       current.push(currentSavedUser)
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
-      // Swap active session details while preserving full user metadata
       localStorage.setItem('access_token', match.access_token)
       localStorage.setItem('refresh_token', match.refresh_token)
       const nextUser = match.user_data && typeof match.user_data === 'object'
@@ -207,7 +223,6 @@ export default function SettingsPage() {
       })
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
-      // Wipe active session
       localStorage.removeItem('access_token')
       localStorage.removeItem('refresh_token')
       localStorage.removeItem('user')
@@ -219,7 +234,7 @@ export default function SettingsPage() {
   }
 
   const handleLogout = () => {
-    if (window.confirm('Are you sure you want to sign out?')) {
+    if (window.confirm(t('settingsPage.confirmSignOut'))) {
       const nextUser = logout()
       if (nextUser) {
         navigate(`/${nextUser.role}/dashboard`, { replace: true })
@@ -231,30 +246,76 @@ export default function SettingsPage() {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault()
+    setCredError('')
+    setCredSuccess('')
+
+    const trimmedEmail = email.trim()
+    const trimmedPhone = phone.trim()
+    const existingEmail = (user?.email || '').trim().toLowerCase()
+    const existingPhone = (user?.phone || '').trim()
+
+    if (!EMAIL_RE.test(trimmedEmail)) {
+      setCredError(t('settingsPage.invalidEmail'))
+      return
+    }
+    if (trimmedPhone.length > 0 && !PHONE_RE.test(trimmedPhone)) {
+      setCredError(t('settingsPage.invalidPhone'))
+      return
+    }
+    if (newPassword.length > 0 && newPassword.length < 8) {
+      setCredError(t('settingsPage.passwordMinLength'))
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setCredError(t('settingsPage.passwordsDoNotMatch'))
+      return
+    }
+
+    const emailChanged = trimmedEmail.toLowerCase() !== existingEmail
+    const phoneChanged = trimmedPhone !== existingPhone
+    const passwordChanged = newPassword.length > 0
+
+    if ((emailChanged || phoneChanged || passwordChanged) && !currentPassword) {
+      setCredError(t('settingsPage.currentPasswordRequired'))
+      return
+    }
+
     setSubmitting(true)
     try {
-      const updatedUser = {
-        ...user,
-        first_name: firstName,
-        last_name: lastName,
-        full_name: `${firstName} ${lastName}`,
-        phone
+      const payload = {
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        email: trimmedEmail,
+        phone: trimmedPhone,
       }
-      if (updateUser) {
-        updateUser(updatedUser)
-      } else {
-        localStorage.setItem('user', JSON.stringify(updatedUser))
+      if (currentPassword) payload.current_password = currentPassword
+      if (newPassword) payload.new_password = newPassword
+
+      const res = await api.put('/auth/me/credentials', payload)
+      if (updateCredentialsSession) {
+        updateCredentialsSession(res.data)
+      } else if (updateUser) {
+        const nextUser = res.data?.user || {
+          ...user,
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          full_name: `${firstName.trim()} ${lastName.trim()}`.trim(),
+          email: trimmedEmail,
+          phone: trimmedPhone || null,
+        }
+        updateUser(nextUser)
       }
-      setIsEditing(false)
+      setCurrentPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setCredSuccess(t('settingsPage.credentialsSavedSuccess'))
     } catch (err) {
-      console.error(err)
+      const detail = err.response?.data?.detail || err.response?.data?.error
+      setCredError(detail || t('settingsPage.credentialsSaveFailed'))
     } finally {
       setSubmitting(false)
     }
   }
-
-  // Which nav view desktop's persistent sidebar+content pane should display
-  // when nothing has been explicitly selected yet (mobile's root menu state).
 
   return (
     <DashboardLayout>
@@ -276,33 +337,33 @@ export default function SettingsPage() {
           </button>
           <div>
             <h2 className="font-headline-lg-mobile text-headline-lg-mobile text-primary font-bold">
-              {activeView === 'menu' && 'Account'}
-              {activeView === 'my-academic-profile' && 'Academic Profile'}
-              {activeView === 'profile-details' && 'Account Credentials'}
-              {activeView === 'preferences' && 'User Preferences'}
-              {activeView === 'language' && 'Language'}
-              {activeView === 'support' && 'Help & FAQ'}
-              {activeView === 'switch-profile' && 'Switch Account'}
-              {activeView === 'complaints' && 'Teacher Remarks / Complaints'}
+              {activeView === 'menu' && t('settingsPage.account')}
+              {activeView === 'my-academic-profile' && t('settingsPage.academicProfile')}
+              {activeView === 'profile-details' && t('settingsPage.accountCredentials')}
+              {activeView === 'preferences' && t('settingsPage.userPreferences')}
+              {activeView === 'language' && t('settingsPage.language')}
+              {activeView === 'support' && t('settingsPage.helpFaq')}
+              {activeView === 'switch-profile' && t('settingsPage.switchAccount')}
+              {activeView === 'complaints' && t('settingsPage.teacherRemarksComplaints')}
             </h2>
             <p className="text-on-surface-variant text-[10px] uppercase font-bold mt-0.5 tracking-wider">
-              {activeView === 'menu' && (user?.role === 'teacher' ? 'Faculty Portal' : 'Student Hub')}
-              {activeView === 'my-academic-profile' && 'Faculty credentials & achievements'}
-              {activeView === 'profile-details' && 'Modify your metadata & credentials'}
-              {activeView === 'preferences' && 'Alert notifications & toggles'}
-              {activeView === 'language' && 'Choose your preferred app language'}
-              {activeView === 'support' && 'FAQ center & support assistance'}
-              {activeView === 'switch-profile' && 'Manage multi-account profile logins'}
-              {activeView === 'complaints' && 'Behavior, homework & conduct remarks'}
+              {activeView === 'menu' && (user?.role === 'teacher' ? t('settingsPage.facultyPortal') : t('settingsPage.studentHub'))}
+              {activeView === 'my-academic-profile' && t('settingsPage.academicProfileSubtitle')}
+              {activeView === 'profile-details' && t('settingsPage.profileDetailsSubtitle')}
+              {activeView === 'preferences' && t('settingsPage.preferencesSubtitle')}
+              {activeView === 'language' && t('settingsPage.languageSubtitle')}
+              {activeView === 'support' && t('settingsPage.supportSubtitle')}
+              {activeView === 'switch-profile' && t('settingsPage.switchProfileSubtitle')}
+              {activeView === 'complaints' && t('settingsPage.complaintsSubtitle')}
             </p>
           </div>
         </section>
 
         {/* Desktop Header */}
         <div className="hidden md:block mb-6">
-          <h1 className="text-xl font-bold text-on-surface">Account Settings</h1>
+          <h1 className="text-xl font-bold text-on-surface">{t('settingsPage.accountSettings')}</h1>
           <p className="text-on-surface-variant text-[10px] uppercase font-bold mt-1 tracking-wider">
-            {user?.role === 'teacher' ? 'Faculty Portal' : 'Student Hub'}
+            {user?.role === 'teacher' ? t('settingsPage.facultyPortal') : t('settingsPage.studentHub')}
           </p>
         </div>
 
@@ -315,27 +376,25 @@ export default function SettingsPage() {
         {/* View 1: Root Menu (mobile only — desktop uses the persistent sidebar) */}
         {activeView === 'menu' && (
           <div className="md:hidden space-y-3.5 animate-fadeIn">
-            
-            {/* My Academic Profile (Exclusively visible for Teachers) */}
+
             {user?.role === 'teacher' && (
-              <div 
+              <div
                 onClick={() => setActiveView('my-academic-profile')}
                 className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3">
                   <Icon name="account_box" className="text-primary text-xl" />
                   <div className="text-left">
-                    <h4 className="text-xs font-bold text-on-surface">My Profile</h4>
-                    <p className="text-[10px] text-outline font-semibold">View qualifications, experience summary, and student stats</p>
+                    <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.myProfile')}</h4>
+                    <p className="text-[10px] text-outline font-semibold">{t('settingsPage.myProfileDesc')}</p>
                   </div>
                 </div>
                 <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
               </div>
             )}
 
-            {/* Teacher Remarks / Complaints (Exclusively visible for Students) */}
             {user?.role === 'student' && (
-              <div 
+              <div
                 onClick={() => setActiveView('complaints')}
                 className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
               >
@@ -344,8 +403,8 @@ export default function SettingsPage() {
                     <Icon name="report_problem" className="text-lg" />
                   </div>
                   <div className="text-left">
-                    <h4 className="text-xs font-bold text-on-surface">Teacher Remarks / Complaints</h4>
-                    <p className="text-[10px] text-outline font-semibold">View behavior, homework, classwork & discipline remarks</p>
+                    <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.teacherRemarksComplaints')}</h4>
+                    <p className="text-[10px] text-outline font-semibold">{t('settingsPage.complaintsDesc')}</p>
                   </div>
                 </div>
                 <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
@@ -353,30 +412,30 @@ export default function SettingsPage() {
             )}
 
             {/* Account Settings */}
-            <div 
+            <div
               onClick={() => setActiveView('profile-details')}
               className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 <Icon name="account_circle" className="text-primary text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-on-surface">Account Credentials</h4>
-                  <p className="text-[10px] text-outline font-semibold">Edit name, phone number, and account access</p>
+                  <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.accountCredentials')}</h4>
+                  <p className="text-[10px] text-outline font-semibold">{t('settingsPage.accountCredentialsDesc')}</p>
                 </div>
               </div>
               <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
             </div>
 
             {/* Preferences */}
-            <div 
+            <div
               onClick={() => setActiveView('preferences')}
               className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 <Icon name="notifications_active" className="text-secondary text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-on-surface">Notification Preferences</h4>
-                  <p className="text-[10px] text-outline font-semibold">Toggle push notifications and email summaries</p>
+                  <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.notificationPreferences')}</h4>
+                  <p className="text-[10px] text-outline font-semibold">{t('settingsPage.notificationPreferencesDesc')}</p>
                 </div>
               </div>
               <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
@@ -390,31 +449,31 @@ export default function SettingsPage() {
               <div className="flex items-center gap-3">
                 <Icon name="language" className="text-secondary text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-on-surface">Language</h4>
-                  <p className="text-[10px] text-outline font-semibold">Choose English or Gujarati for your account</p>
+                  <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.language')}</h4>
+                  <p className="text-[10px] text-outline font-semibold">{t('settingsPage.languageDesc')}</p>
                 </div>
               </div>
               <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
             </div>
 
-            {/* Switch Account Option (Exclusively visible for Teachers) */}
+            {/* Switch Account Option */}
             {user?.role === 'teacher' && (
-              <div 
+              <div
                 onClick={() => setActiveView('switch-profile')}
                 className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3">
                   <Icon name="switch_account" className="text-tertiary text-xl" />
                   <div className="text-left">
-                    <h4 className="text-xs font-bold text-on-surface">Switch Account</h4>
-                    <p className="text-[10px] text-outline font-semibold">Swap active session contexts instantly</p>
+                    <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.switchAccount')}</h4>
+                    <p className="text-[10px] text-outline font-semibold">{t('settingsPage.switchAccountDesc')}</p>
                   </div>
                 </div>
                 <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
               </div>
             )}
 
-            {/* Manage Students (Exclusively visible for Teachers) */}
+            {/* Manage Students */}
             {user?.role === 'teacher' && (
               <div
                 onClick={() => navigate('/teacher/manage-students')}
@@ -423,8 +482,8 @@ export default function SettingsPage() {
                 <div className="flex items-center gap-3">
                   <Icon name="group_add" className="text-tertiary text-xl" />
                   <div className="text-left">
-                    <h4 className="text-xs font-bold text-on-surface">Manage Students</h4>
-                    <p className="text-[10px] text-outline font-semibold">Add, edit, or import students in your classes</p>
+                    <h4 className="text-xs font-bold text-on-surface">{t('nav.manageStudents')}</h4>
+                    <p className="text-[10px] text-outline font-semibold">{t('settingsPage.manageStudentsDesc')}</p>
                   </div>
                 </div>
                 <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
@@ -432,22 +491,22 @@ export default function SettingsPage() {
             )}
 
             {/* Help & FAQ Support */}
-            <div 
+            <div
               onClick={() => setActiveView('support')}
               className="flex items-center justify-between p-4 bg-surface-container-lowest border border-outline-variant/35 rounded-2xl hover:bg-surface-container-low transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 <Icon name="help_center" className="text-primary text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-on-surface">Help & Support</h4>
-                  <p className="text-[10px] text-outline font-semibold">View support documents and contact administrator</p>
+                  <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.helpSupport')}</h4>
+                  <p className="text-[10px] text-outline font-semibold">{t('settingsPage.helpSupportDesc')}</p>
                 </div>
               </div>
               <Icon name="chevron_right" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
             </div>
 
             {/* Privacy Policy */}
-            <a 
+            <a
               href="https://avyamlabs.com/privacy-policy/"
               target="_blank"
               rel="noopener noreferrer"
@@ -456,23 +515,23 @@ export default function SettingsPage() {
               <div className="flex items-center gap-3">
                 <Icon name="shield" className="text-primary text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-on-surface">Privacy Policy</h4>
-                  <p className="text-[10px] text-outline font-semibold">Read our privacy policy and data practices</p>
+                  <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.privacyPolicy')}</h4>
+                  <p className="text-[10px] text-outline font-semibold">{t('settingsPage.privacyPolicyDesc')}</p>
                 </div>
               </div>
               <Icon name="open_in_new" className="text-outline group-hover:translate-x-0.5 transition-transform text-lg" />
             </a>
 
             {/* Logout Trigger */}
-            <div 
+            <div
               onClick={handleLogout}
               className="flex items-center justify-between p-4 bg-red-50/50 border border-red-100 rounded-2xl hover:bg-red-50 transition-colors cursor-pointer group"
             >
               <div className="flex items-center gap-3">
                 <Icon name="logout" className="text-error text-xl" />
                 <div className="text-left">
-                  <h4 className="text-xs font-bold text-error">Logout Account</h4>
-                  <p className="text-[10px] text-red-400 font-semibold mt-0.5">Terminate current active session</p>
+                  <h4 className="text-xs font-bold text-error">{t('settingsPage.logoutAccount')}</h4>
+                  <p className="text-[10px] text-red-400 font-semibold mt-0.5">{t('settingsPage.logoutAccountDesc')}</p>
                 </div>
               </div>
               <Icon name="chevron_right" className="text-red-300 group-hover:translate-x-0.5 transition-transform text-lg" />
@@ -482,27 +541,25 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* View 2: Academic Profile (Embed Layout) */}
+        {/* View 2: Academic Profile */}
         {activeView === 'my-academic-profile' && user?.role === 'teacher' && (
           <div className="space-y-stack-lg animate-scaleIn text-xs">
 
-            {/* Back Header (mobile only — desktop uses the sidebar) */}
             <button
               onClick={() => setActiveView('menu')}
               className="md:hidden flex items-center gap-1.5 text-primary font-bold hover:underline mb-2"
             >
               <Icon name="arrow_back" className="text-sm" />
-              <span>Back to Account</span>
+              <span>{t('settingsPage.backToAccount')}</span>
             </button>
 
-            {/* Profile Card Section */}
             <section className="bg-surface-container-lowest rounded-[28px] p-6 shadow-sm border border-outline-variant/30 flex flex-col items-center md:flex-row md:gap-8 text-center md:text-left">
               <div className="relative shrink-0">
                 <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-primary-fixed ring-4 ring-primary-container/10 bg-surface-container-low flex items-center justify-center">
                   {user?.avatar ? (
-                    <img 
-                      src={user.avatar} 
-                      alt={user.full_name} 
+                    <img
+                      src={user.avatar}
+                      alt={user.full_name}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -515,33 +572,33 @@ export default function SettingsPage() {
               </div>
               <div className="mt-4 md:mt-0 flex-1">
                 <h3 className="font-headline-lg-mobile text-base text-on-surface font-bold">
-                  {user?.full_name || 'Teacher'}
+                  {user?.full_name || t('teacherProfile.teacherFallback')}
                 </h3>
                 <p className="text-on-surface-variant text-xs font-semibold flex items-center justify-center md:justify-start gap-1 mt-1">
                   <Icon name="functions" className="text-primary text-[16px]" />
-                  <span>{subjects.join(', ') || 'Faculty'}</span>
+                  <span>{subjects.join(', ') || t('topbar.faculty')}</span>
                 </p>
               </div>
             </section>
 
             {/* Assigned Classes */}
             <section className="space-y-3">
-              <h4 className="font-title-lg text-xs text-on-surface font-bold">Assigned Classes</h4>
+              <h4 className="font-title-lg text-xs text-on-surface font-bold">{t('teacherProfile.assignedClasses')}</h4>
               <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-1">
                 {assignedClasses.length === 0 ? (
-                  <p className="text-xs text-on-surface-variant font-semibold py-2">No classes assigned yet</p>
+                  <p className="text-xs text-on-surface-variant font-semibold py-2">{t('teacherProfile.noClassesAssignedYet')}</p>
                 ) : assignedClasses.map((cls, idx) => (
                   <div
                     key={cls}
                     onClick={() => navigate('/teacher/attendance/mark')}
                     className="flex-shrink-0 bg-surface-container-lowest border border-outline-variant/30 p-4 rounded-2xl shadow-sm hover:border-primary transition-all cursor-pointer group min-w-[140px]"
                   >
-                    <p className="text-on-surface-variant text-[10px] font-bold uppercase tracking-wider">Class {cls}</p>
+                    <p className="text-on-surface-variant text-[10px] font-bold uppercase tracking-wider">{t('teacherProfile.classLabel', { cls })}</p>
                     <h5 className="font-numeric-bold text-xs font-bold text-on-surface mt-1">
                       {subjects[idx] || subjects[0] || ''}
                     </h5>
                     <div className="mt-2.5 flex items-center gap-1 text-primary group-hover:gap-1.5 transition-all text-[11px] font-bold">
-                      <span>Mark Attendance</span>
+                      <span>{t('teacherProfile.markAttendance')}</span>
                       <Icon name="arrow_forward" className="text-[12px]" />
                     </div>
                   </div>
@@ -556,7 +613,7 @@ export default function SettingsPage() {
                   <Icon name="groups" className="text-primary text-sm" />
                 </div>
                 <div>
-                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">Students Handled</p>
+                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">{t('teacherProfile.studentsHandled')}</p>
                   <p className="font-numeric-bold text-base font-bold text-on-surface mt-0.5">{teacherStats?.total_students ?? 0}</p>
                 </div>
               </div>
@@ -565,7 +622,7 @@ export default function SettingsPage() {
                   <Icon name="upload_file" className="text-secondary text-sm" />
                 </div>
                 <div>
-                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">Results Uploaded</p>
+                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">{t('teacherProfile.resultsUploaded')}</p>
                   <p className="font-numeric-bold text-base font-bold text-on-surface mt-0.5">{teacherStats?.results_uploaded_count ?? 0}</p>
                 </div>
               </div>
@@ -574,7 +631,7 @@ export default function SettingsPage() {
                   <Icon name="description" className="text-tertiary text-sm" />
                 </div>
                 <div>
-                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">Homeworks Assigned</p>
+                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">{t('teacherProfile.homeworksAssigned')}</p>
                   <p className="font-numeric-bold text-base font-bold text-on-surface mt-0.5">{teacherStats?.homework_assigned_count ?? 0}</p>
                 </div>
               </div>
@@ -583,17 +640,17 @@ export default function SettingsPage() {
                   <Icon name="event_available" className="text-emerald-700 text-sm" />
                 </div>
                 <div>
-                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">Personal Attendance</p>
+                  <p className="text-on-surface-variant text-[8px] uppercase tracking-wider font-bold">{t('teacherProfile.personalAttendance')}</p>
                   <p className="font-numeric-bold text-base font-bold text-on-surface mt-0.5">{teacherStats?.attendance_rate ?? 0}%</p>
                 </div>
               </div>
             </section>
 
-            {/* Subject Performance — average score per subject, from results this teacher has personally recorded */}
+            {/* Subject Performance */}
             <section className="bg-surface-container-lowest border border-outline-variant/40 p-5 rounded-3xl shadow-sm space-y-3">
-              <h4 className="font-title-lg text-[10px] text-on-surface font-bold uppercase tracking-wider">Subject Performance</h4>
+              <h4 className="font-title-lg text-[10px] text-on-surface font-bold uppercase tracking-wider">{t('teacherProfile.subjectPerformance')}</h4>
               {(!teacherStats?.subject_performance || teacherStats.subject_performance.length === 0) ? (
-                <p className="text-xs text-on-surface-variant font-semibold py-4 text-center">No results recorded yet</p>
+                <p className="text-xs text-on-surface-variant font-semibold py-4 text-center">{t('teacherProfile.noResultsRecordedYet')}</p>
               ) : (
                 <div className="flex items-end gap-3 h-24 pt-2">
                   {teacherStats.subject_performance.map((s, idx) => (
@@ -610,7 +667,7 @@ export default function SettingsPage() {
             {/* Credentials Panel */}
             <section className="bg-surface-container-lowest border border-outline-variant/30 rounded-3xl overflow-hidden shadow-sm">
               <div className="px-5 py-3 border-b border-outline-variant/20 bg-surface-container-low/40">
-                <h4 className="font-title-lg text-[10px] text-on-surface font-bold uppercase tracking-wider">Professional Credentials</h4>
+                <h4 className="font-title-lg text-[10px] text-on-surface font-bold uppercase tracking-wider">{t('teacherProfile.professionalCredentials')}</h4>
               </div>
               <div className="p-5 grid gap-6 md:grid-cols-2">
                 <div className="flex gap-3">
@@ -618,10 +675,10 @@ export default function SettingsPage() {
                     <Icon name="school" className="text-primary" />
                   </div>
                   <div>
-                    <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">Academic Qualifications</p>
+                    <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">{t('teacherProfile.academicQualifications')}</p>
                     <div className="space-y-1 mt-1 text-xs font-semibold text-on-surface">
                       {qualifications.length === 0 ? (
-                        <p className="text-on-surface-variant font-semibold">Not provided</p>
+                        <p className="text-on-surface-variant font-semibold">{t('teacherProfile.notProvided')}</p>
                       ) : qualifications.map((q, idx) => (
                         <p key={idx}>{q}</p>
                       ))}
@@ -634,9 +691,9 @@ export default function SettingsPage() {
                     <Icon name="mail" className="text-primary" />
                   </div>
                   <div>
-                    <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">Contact Information</p>
-                    <p className="text-xs font-bold text-on-surface mt-1">{user?.email || 'Not provided'}</p>
-                    <p className="text-xs font-semibold text-on-surface-variant mt-0.5">{user?.phone || 'Not provided'}</p>
+                    <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">{t('teacherProfile.contactInformation')}</p>
+                    <p className="text-xs font-bold text-on-surface mt-1">{user?.email || t('teacherProfile.notProvided')}</p>
+                    <p className="text-xs font-semibold text-on-surface-variant mt-0.5">{user?.phone || t('teacherProfile.notProvided')}</p>
                   </div>
                 </div>
                 {memberSince && (
@@ -645,8 +702,8 @@ export default function SettingsPage() {
                       <Icon name="history" className="text-primary" />
                     </div>
                     <div>
-                      <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">Platform Tenure</p>
-                      <p className="text-xs font-bold text-on-surface mt-1">Member since {memberSince}</p>
+                      <p className="text-[9px] uppercase tracking-wider font-bold text-on-surface-variant">{t('teacherProfile.platformTenure')}</p>
+                      <p className="text-xs font-bold text-on-surface mt-1">{t('teacherProfile.memberSince', { date: memberSince })}</p>
                     </div>
                   </div>
                 )}
@@ -661,11 +718,11 @@ export default function SettingsPage() {
           <section className="bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn text-xs">
             <div className="flex justify-between items-center pb-3 border-b border-outline-variant/15">
               <div>
-                <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Teacher Remarks & Complaints</h3>
-                <p className="text-[10px] text-on-surface-variant mt-0.5">Records and observations filed by teachers during lectures</p>
+                <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.teacherRemarksComplaints')}</h3>
+                <p className="text-[10px] text-on-surface-variant mt-0.5">{t('settingsPage.complaintsRecordsSubtitle')}</p>
               </div>
               <span className="px-2.5 py-1 bg-amber-50 text-amber-700 font-bold rounded-lg text-[10px]">
-                {complaints.length} Total
+                {t('settingsPage.totalCount', { count: complaints.length })}
               </span>
             </div>
 
@@ -678,9 +735,9 @@ export default function SettingsPage() {
                 <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3">
                   <Icon name="verified" className="text-2xl" />
                 </div>
-                <h4 className="text-xs font-bold text-on-surface">No Remarks or Complaints</h4>
+                <h4 className="text-xs font-bold text-on-surface">{t('settingsPage.noRemarksOrComplaints')}</h4>
                 <p className="text-[11px] text-on-surface-variant mt-1 max-w-sm mx-auto">
-                  You have a clean record! Keep up the good conduct, consistent attendance, and homework submission.
+                  {t('settingsPage.cleanRecordDesc')}
                 </p>
               </div>
             ) : (
@@ -690,23 +747,23 @@ export default function SettingsPage() {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
                         <span className="px-2.5 py-1 bg-blue-50 text-blue-700 font-bold text-[10px] rounded-lg">
-                          {item.subject || 'General'}
+                          {item.subject || t('userManagement.general')}
                         </span>
                         {item.complaint_type && (
                           <span className="px-2.5 py-1 bg-amber-50 text-amber-800 font-bold text-[10px] rounded-lg border border-amber-200/60">
-                            {item.complaint_type}
+                            {formatComplaintType(item.complaint_type, isGu)}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 text-on-surface-variant text-[11px] font-semibold">
                         <Icon name="calendar_today" className="text-xs" />
-                        <span>{item.date}</span>
+                        <span>{formatLocalizedDate(item.date, lang)}</span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 text-on-surface-variant text-[11px]">
                       <Icon name="person" className="text-xs text-primary" />
-                      <span>Marked by: <strong className="text-on-surface">{item.teacher_name || 'Teacher'}</strong></span>
+                      <span>{t('settingsPage.markedBy')} <strong className="text-on-surface">{item.teacher_name || t('studentResultReport.teacherFallback')}</strong></span>
                     </div>
 
                     <div className="pt-2 border-t border-outline-variant/20 space-y-1.5">
@@ -717,7 +774,7 @@ export default function SettingsPage() {
                             <div key={idx} className="mt-2 p-3 bg-white rounded-xl border border-outline-variant/30 text-xs">
                               <span className="font-bold text-amber-800 flex items-center gap-1 mb-1">
                                 <Icon name="edit_note" className="text-sm" />
-                                Custom Teacher Note:
+                                {t('settingsPage.customTeacherNote')}
                               </span>
                               <p className="text-on-surface font-medium whitespace-pre-wrap">{line.replace('Custom: ', '')}</p>
                             </div>
@@ -742,33 +799,49 @@ export default function SettingsPage() {
         {effectiveView === 'profile-details' && (
           <section className={`bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn ${activeView === 'menu' ? 'hidden md:block' : ''}`}>
             <div className="flex justify-between items-center pb-2 border-b border-outline-variant/15">
-              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Account Credentials</h3>
+              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.accountCredentials')}</h3>
               <button
                 onClick={() => setActiveView('menu')}
                 className="md:hidden text-[10px] font-bold text-primary hover:underline flex items-center gap-0.5"
               >
                 <Icon name="arrow_back" className="text-[12px]" />
-                <span>Back</span>
+                <span>{t('common.back')}</span>
               </button>
             </div>
 
+            {credError && (
+              <div className="p-3 bg-error-container rounded-xl text-error text-xs font-semibold flex items-center gap-2">
+                <Icon name="error" className="text-sm shrink-0" />
+                <span>{credError}</span>
+              </div>
+            )}
+
+            {credSuccess && (
+              <div className="p-3 bg-green-50 rounded-xl text-green-700 text-xs font-bold flex items-center gap-2 border border-green-200">
+                <Icon name="check_circle" className="text-sm shrink-0" />
+                <span>{credSuccess}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1">
-                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">First Name</label>
-                  <input 
-                    type="text" 
-                    value={firstName} 
+                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.firstName')}</label>
+                  <input
+                    type="text"
+                    name="first_name"
+                    value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
                     required
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">Last Name</label>
-                  <input 
-                    type="text" 
-                    value={lastName} 
+                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.lastName')}</label>
+                  <input
+                    type="text"
+                    name="last_name"
+                    value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
                     required
@@ -776,23 +849,106 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="font-bold text-[10px] text-on-surface-variant uppercase">Phone Number</label>
-                <input 
-                  type="text" 
-                  value={phone} 
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
-                  required
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1">
+                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.emailAddress')}</label>
+                  <input
+                    type="email"
+                    name="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
+                    required
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.phoneNumber')}</label>
+                  <input
+                    type="text"
+                    name="phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={t('settingsPage.phoneOptionalPlaceholder')}
+                    className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
+                  />
+                </div>
               </div>
 
-              <button 
-                type="submit" 
+              <div className="pt-2 border-t border-outline-variant/15 space-y-4">
+                <div className="flex flex-col gap-1">
+                  <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.currentPassword')}</label>
+                  <div className="relative">
+                    <input
+                      type={showCurrentPass ? 'text' : 'password'}
+                      name="current_password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder={t('settingsPage.currentPasswordPlaceholder')}
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface"
+                      aria-label={t('settingsPage.togglePasswordVisibility')}
+                    >
+                      <Icon name={showCurrentPass ? 'visibility_off' : 'visibility'} className="text-base" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1">
+                    <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.newPassword')}</label>
+                    <div className="relative">
+                      <input
+                        type={showNewPass ? 'text' : 'password'}
+                        name="new_password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder={t('settingsPage.newPasswordPlaceholder')}
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPass((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface"
+                        aria-label={t('settingsPage.togglePasswordVisibility')}
+                      >
+                        <Icon name={showNewPass ? 'visibility_off' : 'visibility'} className="text-base" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="font-bold text-[10px] text-on-surface-variant uppercase">{t('settingsPage.confirmPassword')}</label>
+                    <div className="relative">
+                      <input
+                        type={showConfirmPass ? 'text' : 'password'}
+                        name="confirm_password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder={t('settingsPage.confirmPasswordPlaceholder')}
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-outline bg-surface-container-low font-semibold outline-none focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPass((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface"
+                        aria-label={t('settingsPage.togglePasswordVisibility')}
+                      >
+                        <Icon name={showConfirmPass ? 'visibility_off' : 'visibility'} className="text-base" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
                 disabled={submitting}
                 className="w-full py-3 bg-primary text-on-primary font-bold text-xs rounded-2xl shadow-md hover:bg-opacity-95 cursor-pointer disabled:opacity-50"
               >
-                {submitting ? 'Saving changes...' : 'Save Profile Changes'}
+                {submitting ? t('settingsPage.savingChanges') : t('settingsPage.saveProfileChanges')}
               </button>
             </form>
           </section>
@@ -802,28 +958,28 @@ export default function SettingsPage() {
         {effectiveView === 'preferences' && (
           <section className={`bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn ${activeView === 'menu' ? 'hidden md:block' : ''}`}>
             <div className="flex justify-between items-center pb-2 border-b border-outline-variant/15">
-              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Toggles & Alerts</h3>
+              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.togglesAndAlerts')}</h3>
               <button
                 onClick={() => setActiveView('menu')}
                 className="md:hidden text-[10px] font-bold text-primary hover:underline flex items-center gap-0.5"
               >
                 <Icon name="arrow_back" className="text-[12px]" />
-                <span>Back</span>
+                <span>{t('common.back')}</span>
               </button>
             </div>
 
             <div className="space-y-4 text-xs">
               <div className="flex items-center justify-between p-2">
                 <div>
-                  <p className="font-bold text-on-surface text-xs">Push Notifications</p>
-                  <p className="text-[10px] text-on-surface-variant font-medium mt-0.5">Receive real-time alerts & broadcasts</p>
+                  <p className="font-bold text-on-surface text-xs">{t('settingsPage.pushNotifications')}</p>
+                  <p className="text-[10px] text-on-surface-variant font-medium mt-0.5">{t('settingsPage.pushNotificationsDesc')}</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
-                  <input 
-                    type="checkbox" 
-                    checked={pushEnabled} 
+                  <input
+                    type="checkbox"
+                    checked={pushEnabled}
                     onChange={() => setPushEnabled(!pushEnabled)}
-                    className="sr-only peer" 
+                    className="sr-only peer"
                   />
                   <div className="w-9 h-5 bg-outline-variant rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary animate-fadeIn"></div>
                 </label>
@@ -831,15 +987,15 @@ export default function SettingsPage() {
 
               <div className="flex items-center justify-between p-2 border-t border-outline-variant/15 pt-4">
                 <div>
-                  <p className="font-bold text-on-surface text-xs">Email Alerts</p>
-                  <p className="text-[10px] text-on-surface-variant font-medium mt-0.5">Weekly institutional summary reports</p>
+                  <p className="font-bold text-on-surface text-xs">{t('settingsPage.emailAlerts')}</p>
+                  <p className="text-[10px] text-on-surface-variant font-medium mt-0.5">{t('settingsPage.emailAlertsDesc')}</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
-                  <input 
-                    type="checkbox" 
-                    checked={emailEnabled} 
+                  <input
+                    type="checkbox"
+                    checked={emailEnabled}
                     onChange={() => setEmailEnabled(!emailEnabled)}
-                    className="sr-only peer" 
+                    className="sr-only peer"
                   />
                   <div className="w-9 h-5 bg-outline-variant rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary animate-fadeIn"></div>
                 </label>
@@ -852,13 +1008,13 @@ export default function SettingsPage() {
         {effectiveView === 'language' && (
           <section className={`bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn ${activeView === 'menu' ? 'hidden md:block' : ''}`}>
             <div className="flex justify-between items-center pb-2 border-b border-outline-variant/15">
-              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Language</h3>
+              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.language')}</h3>
               <button
                 onClick={() => setActiveView('menu')}
                 className="md:hidden text-[10px] font-bold text-primary hover:underline flex items-center gap-0.5"
               >
                 <Icon name="arrow_back" className="text-[12px]" />
-                <span>Back</span>
+                <span>{t('common.back')}</span>
               </button>
             </div>
 
@@ -870,23 +1026,23 @@ export default function SettingsPage() {
         {activeView === 'switch-profile' && user?.role === 'teacher' && (
           <section className="bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn text-xs">
             <div className="flex justify-between items-center pb-2 border-b border-outline-variant/15">
-              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Saved  Swaps</h3>
+              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.savedAccounts')}</h3>
               <button
                 onClick={() => setActiveView('menu')}
                 className="md:hidden text-[10px] font-bold text-primary hover:underline flex items-center gap-0.5"
               >
                 <Icon name="arrow_back" className="text-[12px]" />
-                <span>Back</span>
+                <span>{t('common.back')}</span>
               </button>
             </div>
 
             <div className="space-y-3">
               {savedAccounts.length === 0 ? (
-                <p className="text-xs text-on-surface-variant font-medium">No other saved accounts found.</p>
+                <p className="text-xs text-on-surface-variant font-medium">{t('settingsPage.noOtherSavedAccounts')}</p>
               ) : (
                 <div className="space-y-2.5">
                   {savedAccounts.map(acc => (
-                    <div 
+                    <div
                       key={acc.user_id}
                       onClick={() => handleSwitchProfile(acc.user_id)}
                       className="flex items-center gap-3 p-2.5 rounded-xl border border-outline-variant/30 hover:bg-surface-container-low transition-colors cursor-pointer group"
@@ -896,20 +1052,20 @@ export default function SettingsPage() {
                       </div>
                       <div className="text-left flex-1 min-w-0">
                         <h4 className="text-xs font-bold text-on-surface group-hover:text-primary transition-colors truncate">{acc.full_name}</h4>
-                        <p className="text-[9px] text-outline font-semibold uppercase">{acc.role}</p>
+                        <p className="text-[9px] text-outline font-semibold uppercase">{t(`roles.${acc.role}`, { defaultValue: acc.role })}</p>
                       </div>
                       <Icon name="chevron_right" className="text-outline text-base group-hover:translate-x-0.5 transition-transform" />
                     </div>
                   ))}
                 </div>
               )}
-              
-              <button 
+
+              <button
                 onClick={handleAddNewAccount}
                 className="w-full flex items-center justify-center gap-1.5 mt-2 py-2.5 border border-dashed border-primary/40 hover:bg-primary/5 rounded-xl transition-colors text-xs font-bold text-primary cursor-pointer"
               >
                 <Icon name="person_add" className="text-sm" />
-                <span>Add Existing Account</span>
+                <span>{t('common.addExistingAccount')}</span>
               </button>
             </div>
           </section>
@@ -919,24 +1075,24 @@ export default function SettingsPage() {
         {activeView === 'support' && (
           <section className="bg-surface-container-lowest rounded-[24px] md:rounded-2xl p-6 shadow-sm border border-outline-variant/35 space-y-4 animate-scaleIn text-xs">
             <div className="flex justify-between items-center pb-2 border-b border-outline-variant/15">
-              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">Help Documentation</h3>
+              <h3 className="text-xs font-black text-on-surface uppercase tracking-wider">{t('settingsPage.helpDocumentation')}</h3>
               <button
                 onClick={() => setActiveView('menu')}
                 className="md:hidden text-[10px] font-bold text-primary hover:underline flex items-center gap-0.5"
               >
                 <Icon name="arrow_back" className="text-[12px]" />
-                <span>Back</span>
+                <span>{t('common.back')}</span>
               </button>
             </div>
 
             <div className="space-y-4">
               <div className="p-3 bg-surface-container-low rounded-xl">
-                <h5 className="font-bold text-on-surface">FAQ Support Center</h5>
-                <p className="text-[10px] text-on-surface-variant mt-1">Open direct ticket queries or review documentation online.</p>
+                <h5 className="font-bold text-on-surface">{t('settingsPage.faqSupportCenter')}</h5>
+                <p className="text-[10px] text-on-surface-variant mt-1">{t('settingsPage.faqSupportCenterDesc')}</p>
               </div>
               <div className="p-3 bg-surface-container-low rounded-xl">
-                <h5 className="font-bold text-on-surface">Privacy Policy</h5>
-                <p className="text-[10px] text-on-surface-variant mt-1">Read how we protect and handle your institutional data.</p>
+                <h5 className="font-bold text-on-surface">{t('settingsPage.privacyPolicy')}</h5>
+                <p className="text-[10px] text-on-surface-variant mt-1">{t('settingsPage.privacyPolicyShortDesc')}</p>
                 <a
                   href="https://avyamlabs.com/privacy-policy/"
                   target="_blank"
@@ -948,8 +1104,8 @@ export default function SettingsPage() {
                 </a>
               </div>
               <div className="p-3 bg-surface-container-low rounded-xl">
-                <h5 className="font-bold text-on-surface">System Details</h5>
-                <p className="text-[10px] text-on-surface-variant mt-1">Version: 1.2.0 Premium Platform</p>
+                <h5 className="font-bold text-on-surface">{t('settingsPage.systemDetails')}</h5>
+                <p className="text-[10px] text-on-surface-variant mt-1">{t('settingsPage.versionLabel')}</p>
               </div>
             </div>
           </section>

@@ -1,7 +1,9 @@
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import Icon from '../../components/common/Icon'
 
 export default function PausedPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
 
   return (
@@ -12,27 +14,27 @@ export default function PausedPage() {
         </div>
 
         <div className="space-y-2">
-          <h1 className="text-headline-md font-bold text-on-surface">Account Paused</h1>
+          <h1 className="text-headline-md font-bold text-on-surface">{t('auth.accountPaused')}</h1>
           <p className="text-xs text-on-surface-variant leading-relaxed">
-            Your account or institution has been temporarily paused by Avyam Edu administration.
+            {t('auth.accountPausedDesc')}
           </p>
         </div>
 
         <div className="p-4 bg-error-container/20 rounded-2xl border border-error/10 text-left text-xs text-error font-semibold flex items-start gap-2.5">
           <Icon name="info" className="text-sm mt-0.5" />
           <div>
-            <p className="font-bold">Next Steps:</p>
-            <p className="opacity-90 mt-0.5">Please contact the Avyam Edu support desk or email administration to resolve this issue and restore immediate classroom access.</p>
+            <p className="font-bold">{t('auth.nextSteps')}</p>
+            <p className="opacity-90 mt-0.5">{t('auth.nextStepsDesc')}</p>
           </div>
         </div>
 
         <div className="pt-2">
-          <button 
+          <button
             onClick={() => navigate('/login')}
             className="w-full bg-primary text-on-primary py-3.5 rounded-xl text-xs font-bold shadow-md hover:bg-primary-container transition-all flex items-center justify-center gap-1.5 cursor-pointer border-none"
           >
             <Icon name="arrow_back" className="text-sm" />
-            <span>Return to Sign In</span>
+            <span>{t('auth.returnToSignIn')}</span>
           </button>
         </div>
       </main>

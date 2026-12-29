@@ -332,7 +332,7 @@ export default function BottomNav({ role = 'student' }) {
                         </div>
                         <div className="text-left">
                           <h4 className="text-xs font-bold text-on-surface">{acc.full_name}</h4>
-                          <p className="text-[9px] text-outline font-semibold uppercase">{acc.role}</p>
+                          <p className="text-[9px] text-outline font-semibold uppercase">{t(`roles.${acc.role}`, { defaultValue: acc.role })}</p>
                         </div>
                       </div>
                       {isActive && (

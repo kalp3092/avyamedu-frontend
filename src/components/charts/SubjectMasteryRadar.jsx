@@ -9,16 +9,17 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const COLORS = ['#3525CD', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#84CC16'];
 
-export default function SubjectMasteryRadar({ 
-  subjects, 
+export default function SubjectMasteryRadar({
+  subjects,
   size = 280,
-  showLegend = true 
+  showLegend = true
 }) {
-  // subjects: [{ subject: 'Math', score: 85 }, { subject: 'Science', score: 72 }, ...]
-  
+  const { t } = useTranslation();
+
   const data = useMemo(() => {
     if (!subjects || subjects.length === 0) return [];
     return subjects.map((s, idx) => ({
@@ -29,12 +30,10 @@ export default function SubjectMasteryRadar({
     }));
   }, [subjects]);
 
-  const maxScore = useMemo(() => Math.max(...data.map(d => d.score), 100), [data]);
-
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center h-64 text-on-surface-variant font-semibold">
-        No subject data available
+        {t('studentResultReport.noSubjectData')}
       </div>
     );
   }
@@ -76,7 +75,7 @@ export default function SubjectMasteryRadar({
             wrapperStyle={{ paddingRight: 20 }}
           />}
           <Radar
-            name="Your Score"
+            name={t('charts.yourScore')}
             dataKey="score"
             stroke="#3525CD"
             fill="#3525CD"
@@ -86,9 +85,8 @@ export default function SubjectMasteryRadar({
               <circle key={index} cx={cx} cy={cy} r={4} fill={payload.color} stroke="#fff" strokeWidth={1.5} />
             )}
           />
-          {/* Target reference line at 75% */}
           <Radar
-            name="Target (75%)"
+            name={t('charts.targetPct', { pct: 75 })}
             dataKey="fullMark"
             stroke="#10B981"
             strokeDasharray="4 4"

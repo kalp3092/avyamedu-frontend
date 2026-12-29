@@ -6,9 +6,11 @@ import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
 import DateInput from '../../components/common/DateInput'
+import { getDateLocale, formatLocalizedTime } from '../../utils/dateFormat'
 
 export default function SchedulePage({ embed = false }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = getDateLocale(i18n?.language || 'en')
   const { user } = useAuth()
   const navigate = useNavigate()
   const role = user?.role || 'student'
@@ -283,14 +285,7 @@ export default function SchedulePage({ embed = false }) {
     return evDate === selDateStr
   })
 
-  const formatEventTime = (isoStr) => {
-    try {
-      const date = new Date(isoStr)
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    } catch {
-      return isoStr
-    }
-  }
+  const formatEventTime = (isoStr) => formatLocalizedTime(isoStr, i18n?.language || 'en', { hour: '2-digit', minute: '2-digit' }) || isoStr
 
   const isTeacherOrAdmin = role === 'teacher' || role === 'admin'
 
@@ -322,7 +317,7 @@ export default function SchedulePage({ embed = false }) {
       ? (weekStart.getMonth() === weekDays[6].getMonth()
           ? `${monthNames[weekStart.getMonth()]} ${weekStart.getDate()} - ${weekDays[6].getDate()}, ${weekDays[6].getFullYear()}`
           : `${monthNames[weekStart.getMonth()].slice(0, 3)} ${weekStart.getDate()} - ${monthNames[weekDays[6].getMonth()].slice(0, 3)} ${weekDays[6].getDate()}, ${weekDays[6].getFullYear()}`)
-      : selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+      : selectedDate.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 
   const getEventBlockStyle = (ev) => {
     const s = new Date(ev.start_time)
@@ -474,7 +469,7 @@ export default function SchedulePage({ embed = false }) {
             <div>
               <div className="flex items-center justify-between border-b border-outline-variant/15 pb-2.5 mb-4">
                 <h3 className="text-xs font-black uppercase text-on-surface tracking-wider">
-                  {t('schedulePage.schedulesFor', { date: selectedDate.toLocaleDateString([], { month: 'short', day: 'numeric' }) })}
+                  {t('schedulePage.schedulesFor', { date: selectedDate.toLocaleDateString(locale, { month: 'short', day: 'numeric' }) })}
                 </h3>
 
                 {/* Add Event trigger for Teachers & Admins */}
@@ -627,7 +622,8 @@ export default function SchedulePage({ embed = false }) {
                   <div className="relative">
                     {Array.from({ length: DAY_END_HOUR - DAY_START_HOUR + 1 }).map((_, i) => {
                       const hour = DAY_START_HOUR + i
-                      const label = hour === 12 ? '12 PM' : hour < 12 ? `${hour} AM` : `${hour - 12} PM`
+                      const slotDate = new Date(2000, 0, 1, hour, 0, 0)
+                      const label = formatLocalizedTime(slotDate, i18n?.language || 'en', { hour: 'numeric' })
                       return (
                         <div key={hour} className="flex" style={{ height: `${HOUR_PX}px` }}>
                           <div className="w-14 shrink-0 text-right pr-2 pt-1 text-[9px] font-bold text-outline uppercase border-r border-outline-variant/15">
@@ -683,7 +679,7 @@ export default function SchedulePage({ embed = false }) {
                           }`}
                         >
                           <div className="text-center pb-1.5 border-b border-outline-variant/10">
-                            <p className="text-[8px] font-bold text-outline uppercase">{d.toLocaleDateString([], { weekday: 'short' })}</p>
+                            <p className="text-[8px] font-bold text-outline uppercase">{d.toLocaleDateString(locale, { weekday: 'short' })}</p>
                             <p className={`text-sm font-black ${isToday ? 'text-primary' : 'text-on-surface'}`}>{d.getDate()}</p>
                           </div>
                           <div className="flex-1 space-y-1 overflow-y-auto">

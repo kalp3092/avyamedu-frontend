@@ -1,7 +1,8 @@
+import { useTranslation } from 'react-i18next';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 
 const RADIAN = Math.PI / 180;
-const EXPLODE = 16; // px each slice is pushed outward from center
+const EXPLODE = 16;
 
 function explodedCenter(cx, cy, midAngle) {
   const rad = -midAngle * RADIAN;
@@ -11,21 +12,17 @@ function explodedCenter(cx, cy, midAngle) {
   };
 }
 
-// Each slice's own radius scales with its value (0-100), so bigger numbers
-// visibly reach further out — not just a wider angle, a taller petal too.
 function radiusForValue(value, maxOuterRadius) {
   const minR = maxOuterRadius * 0.42;
   const pct = Math.max(0, Math.min(100, value)) / 100;
   return minR + pct * (maxOuterRadius - minR);
 }
 
-// Custom exploded slice shape
 function renderExplodedSlice(props) {
   const { cx, cy, midAngle, innerRadius, outerRadius: maxOuterRadius, startAngle, endAngle, fill, value } = props;
   const outerRadius = radiusForValue(value, maxOuterRadius);
   const { x, y } = explodedCenter(cx, cy, midAngle);
 
-  // Convert angles to radians for arc path
   const toRad = (a) => (-a * Math.PI) / 180;
   const startRad = toRad(startAngle);
   const endRad = toRad(endAngle);
@@ -61,7 +58,6 @@ function renderExplodedSlice(props) {
   );
 }
 
-// Renders a white dot on the slice, a connector line, and a colored pill label
 function renderCalloutLabel(props) {
   const { cx, cy, midAngle, outerRadius: maxOuterRadius, name, value, fill } = props;
   const outerRadius = radiusForValue(value, maxOuterRadius);
@@ -69,17 +65,14 @@ function renderCalloutLabel(props) {
   const cos = Math.cos(-RADIAN * midAngle);
   const sin = Math.sin(-RADIAN * midAngle);
 
-  // White dot sits at ~70% of the way out on the slice
   const dotX = ex + outerRadius * 0.68 * cos;
   const dotY = ey + outerRadius * 0.68 * sin;
 
-  // Line extends beyond the slice edge
   const lineStartX = ex + (outerRadius + 2) * cos;
   const lineStartY = ey + (outerRadius + 2) * sin;
   const lineEndX = ex + (outerRadius + 30) * cos;
   const lineEndY = ey + (outerRadius + 30) * sin;
 
-  // Label position
   const labelX = lineEndX;
   const labelY = lineEndY;
 
@@ -91,9 +84,7 @@ function renderCalloutLabel(props) {
 
   return (
     <g>
-      {/* White dot on slice */}
       <circle cx={dotX} cy={dotY} r={4.5} fill="#fff" />
-      {/* Connector line */}
       <line
         x1={lineStartX}
         y1={lineStartY}
@@ -103,7 +94,6 @@ function renderCalloutLabel(props) {
         strokeWidth={1.5}
         strokeLinecap="round"
       />
-      {/* Colored pill badge */}
       <rect
         x={rectX}
         y={labelY - badgeH / 2}
@@ -128,10 +118,12 @@ function renderCalloutLabel(props) {
 }
 
 export default function ExplodedPieChart({ data, height = 320 }) {
+  const { t } = useTranslation();
+
   if (!data || data.every((d) => d.value === 0)) {
     return (
       <div className="flex items-center justify-center h-full text-xs text-on-surface-variant font-semibold">
-        No data yet
+        {t('charts.noDataYet')}
       </div>
     );
   }

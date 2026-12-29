@@ -1,6 +1,10 @@
+import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
 
-export default function SearchBar({ value, onChange, placeholder = 'Search...', onFilter }) {
+export default function SearchBar({ value, onChange, placeholder, onFilter }) {
+  const { t } = useTranslation()
+  const resolvedPlaceholder = placeholder || t('common.searchPlaceholder')
+
   return (
     <div className="flex gap-2">
       <div className="relative flex-1 group">
@@ -9,7 +13,7 @@ export default function SearchBar({ value, onChange, placeholder = 'Search...', 
           type="text"
           value={value}
           onChange={e => onChange(e.target.value)}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           className="w-full pl-10 pr-4 py-3 bg-surface-container rounded-xl text-body-md outline-none focus:ring-2 focus:ring-primary border border-transparent focus:border-primary transition-all placeholder:text-outline/60"
         />
       </div>

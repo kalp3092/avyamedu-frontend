@@ -6,6 +6,7 @@ import {
   ResponsiveContainer
 } from 'recharts';
 import { useMemo, Fragment } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const SUBJECT_COLORS = {
   'Mathematics': '#3525CD',
@@ -26,18 +27,19 @@ const SUBJECT_COLORS = {
   'Default': '#64748B'
 };
 
-export default function TestResultsPieChart({ 
-  results, 
+export default function TestResultsPieChart({
+  results,
   size = 280,
   innerRadius = 60,
   showLegend = true,
-  title = 'Test Distribution by Subject'
+  title
 }) {
-  // results: [{ subject: 'Math', count: 5, avgScore: 78 }, ...]
-  
+  const { t } = useTranslation();
+  const resolvedTitle = title || t('studentDashboard.testDistributionBySubject');
+
   const data = useMemo(() => {
     if (!results || results.length === 0) return [];
-    return results.map((r, idx) => ({
+    return results.map((r) => ({
       name: r.subject,
       value: r.count || 0,
       avgScore: r.avgScore || 0,
@@ -51,22 +53,22 @@ export default function TestResultsPieChart({
     return (
       <div className="flex flex-col items-center justify-center h-64 text-center">
         <div className="text-4xl mb-2">📊</div>
-        <p className="text-on-surface-variant font-semibold">No test results yet</p>
-        <p className="text-xs text-on-surface-variant/70 mt-1">Take tests to see distribution</p>
+        <p className="text-on-surface-variant font-semibold">{t('charts.noTestResultsYet')}</p>
+        <p className="text-xs text-on-surface-variant/70 mt-1">{t('charts.takeTestsToSeeDist')}</p>
       </div>
     );
   }
 
-  const CustomTooltip = ({ active, payload, label }) => {
+  const CustomTooltip = ({ active, payload }) => {
     if (active && payload && payload.length) {
       const item = payload[0].payload;
       return (
         <div className="bg-surface p-3 rounded-xl border border-outline-variant/20 shadow-lg min-w-[180px]">
           <p className="font-bold text-on-surface">{item.name}</p>
           <p className="text-sm text-on-surface-variant mt-1">
-            {item.value} test{item.value !== 1 ? 's' : ''} • {((item.value / totalTests) * 100).toFixed(1)}%
+            {t('charts.nTestsPct', { count: item.value, pct: ((item.value / totalTests) * 100).toFixed(1) })}
           </p>
-          <p className="text-sm text-primary font-bold mt-1">Avg Score: {item.avgScore}%</p>
+          <p className="text-sm text-primary font-bold mt-1">{t('charts.avgScorePct', { pct: item.avgScore })}</p>
         </div>
       );
     }
@@ -75,7 +77,7 @@ export default function TestResultsPieChart({
 
   return (
     <div className="w-full">
-      <h3 className="font-title-lg text-sm text-on-surface font-bold text-center mb-4">{title}</h3>
+      <h3 className="font-title-lg text-sm text-on-surface font-bold text-center mb-4">{resolvedTitle}</h3>
       <div className="flex flex-col md:flex-row items-center gap-6 md:gap-10">
         <div className="shrink-0 w-full" style={{ maxWidth: size, height: size }}>
           <ResponsiveContainer width="100%" height={size}>
@@ -103,8 +105,8 @@ export default function TestResultsPieChart({
           <div className="flex-1 w-full md:pr-4">
             <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 items-center">
               <span className="pb-2 border-b border-outline-variant/20"></span>
-              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide text-right pb-2 border-b border-outline-variant/20">Total Tests</span>
-              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide text-right pb-2 border-b border-outline-variant/20">Avg. Marks</span>
+              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide text-right pb-2 border-b border-outline-variant/20">{t('studentResultReport.totalTests')}</span>
+              <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide text-right pb-2 border-b border-outline-variant/20">{t('studentResultReport.avgMarks')}</span>
 
               {data.map((d, idx) => (
                 <Fragment key={idx}>
@@ -120,7 +122,7 @@ export default function TestResultsPieChart({
 
             <div className="mt-3 pt-3">
               <p className="text-xs text-on-surface-variant font-semibold">
-                Total: <span className="text-primary font-bold">{totalTests}</span> tests across <span className="text-primary font-bold">{data.length}</span> subjects
+                {t('charts.totalAcrossSubjects', { tests: totalTests, subjects: data.length })}
               </p>
             </div>
           </div>

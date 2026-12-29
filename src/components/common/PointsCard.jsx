@@ -57,7 +57,7 @@ export default function PointsCard({ attendancePoints, testPoints, totalPoints }
           >
             <button
               onClick={() => setShowModal(false)}
-              aria-label="Close"
+              aria-label={t('common.close')}
               className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition-colors"
             >
               <Icon name="close" className="text-base text-on-surface-variant" />

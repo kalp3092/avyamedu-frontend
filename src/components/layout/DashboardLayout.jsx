@@ -195,10 +195,10 @@ export default function DashboardLayout({ children, hideTopBar = false, fixedHei
             </div>
             <div className="text-left overflow-hidden">
               <h4 className="text-xs font-bold text-on-surface truncate">
-                {user ? `${user.first_name} ${user.last_name || ''}`.trim() : 'User'}
+                {user ? `${user.first_name} ${user.last_name || ''}`.trim() : t('common.user')}
               </h4>
               <p className="text-[9px] text-outline font-semibold uppercase truncate">
-                {role}
+                {t(`roles.${role}`, { defaultValue: role })}
               </p>
             </div>
           </div>

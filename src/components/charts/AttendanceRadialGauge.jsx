@@ -1,10 +1,12 @@
 import { RadialBarChart, RadialBar, Cell } from 'recharts';
 import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function AttendanceRadialGauge({ percentage, size = 120, strokeWidth = 12, showLabel = true }) {
+  const { t } = useTranslation();
   const data = useMemo(() => [
-    { name: 'Attendance', value: percentage, fullValue: 100 }
-  ], [percentage]);
+    { name: t('nav.attendance'), value: percentage, fullValue: 100 }
+  ], [percentage, t]);
 
   const color = percentage >= 75 ? '#10B981' : percentage >= 50 ? '#F59E0B' : '#EF4444';
 
@@ -26,7 +28,7 @@ export default function AttendanceRadialGauge({ percentage, size = 120, strokeWi
       {showLabel && (
         <div className="mt-3 text-center">
           <p className="text-2xl font-black text-on-surface">{percentage}%</p>
-          <p className="text-xs text-on-surface-variant font-semibold uppercase tracking-wider">Attendance</p>
+          <p className="text-xs text-on-surface-variant font-semibold uppercase tracking-wider">{t('nav.attendance')}</p>
         </div>
       )}
     </div>

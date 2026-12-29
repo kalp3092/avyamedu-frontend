@@ -1,33 +1,23 @@
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
 import Icon from '../common/Icon'
 
-// Persistent desktop-only nav for the Account section. Shared between
-// SettingsPage (in-page views) and other Account-linked pages that live on
-// their own route (e.g. Manage Students) so the section nav never disappears
-// when navigating between them.
 const NAV_ITEMS = [
-  { id: 'my-academic-profile', icon: 'account_box', label: 'My Profile', teacherOnly: true },
-  { id: 'complaints', icon: 'report_problem', label: 'Teacher Remarks / Complaints', studentOnly: true },
-  { id: 'profile-details', icon: 'account_circle', label: 'Account Credentials' },
-  { id: 'preferences', icon: 'notifications_active', label: 'Notification Preferences' },
-  { id: 'language', icon: 'language', label: 'Language' },
-  { id: 'switch-profile', icon: 'switch_account', label: 'Switch Account', teacherOnly: true },
-  { id: 'manage-students', icon: 'group_add', label: 'Manage Students', teacherOnly: true, path: '/teacher/manage-students' },
-  { id: 'support', icon: 'help_center', label: 'Help & Support' },
-  { id: 'privacy-policy', icon: 'shield', label: 'Privacy Policy', externalUrl: 'https://avyamlabs.com/privacy-policy/' },
+  { id: 'my-academic-profile', icon: 'account_box', labelKey: 'settingsPage.myProfile', teacherOnly: true },
+  { id: 'complaints', icon: 'report_problem', labelKey: 'settingsPage.teacherRemarksComplaints', studentOnly: true },
+  { id: 'profile-details', icon: 'account_circle', labelKey: 'settingsPage.accountCredentials' },
+  { id: 'preferences', icon: 'notifications_active', labelKey: 'settingsPage.notificationPreferences' },
+  { id: 'language', icon: 'language', labelKey: 'settingsPage.language' },
+  { id: 'switch-profile', icon: 'switch_account', labelKey: 'settingsPage.switchAccount', teacherOnly: true },
+  { id: 'manage-students', icon: 'group_add', labelKey: 'nav.manageStudents', teacherOnly: true, path: '/teacher/manage-students' },
+  { id: 'support', icon: 'help_center', labelKey: 'settingsPage.helpSupport' },
+  { id: 'privacy-policy', icon: 'shield', labelKey: 'settingsPage.privacyPolicy', externalUrl: 'https://avyamlabs.com/privacy-policy/' },
 ]
 
-/**
- * `active` — id of the item to highlight.
- * `onSelect(id)` — called for in-page items (no `path`) when the page itself
- * hosts the view switcher (SettingsPage). Omit when embedding on a page that
- * only needs the "jump back into settings" links (e.g. Manage Students) —
- * those items then navigate to the role's settings route with the target
- * view passed via router state.
- */
 export default function AccountSidebar({ active, onSelect }) {
   const { user, logout, linkedProfiles = [] } = useAuth()
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const settingsPath = `/${user?.role || 'student'}/settings`
 
@@ -54,7 +44,7 @@ export default function AccountSidebar({ active, onSelect }) {
   }
 
   const handleLogout = () => {
-    if (!window.confirm('Are you sure you want to sign out?')) return
+    if (!window.confirm(t('settingsPage.confirmSignOut'))) return
     const nextUser = logout()
     navigate(nextUser ? `/${nextUser.role}/dashboard` : '/login', { replace: true })
   }
@@ -73,7 +63,7 @@ export default function AccountSidebar({ active, onSelect }) {
           }`}
         >
           <Icon name={item.icon} className="text-[18px]" />
-          <span>{item.label}</span>
+          <span>{t(item.labelKey)}</span>
         </button>
       ))}
 
@@ -85,7 +75,7 @@ export default function AccountSidebar({ active, onSelect }) {
         className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-left bg-transparent text-error hover:bg-error/10 transition-colors cursor-pointer border-none"
       >
         <Icon name="logout" className="text-[18px]" />
-        <span>Logout Account</span>
+        <span>{t('settingsPage.logoutAccount')}</span>
       </button>
     </nav>
   )

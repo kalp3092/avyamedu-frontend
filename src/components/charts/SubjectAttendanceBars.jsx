@@ -1,10 +1,12 @@
+import { useTranslation } from 'react-i18next';
+
 export default function SubjectAttendanceBars({ data, threshold = 75 }) {
-  // data: [{ subject: 'Mathematics', percentage: 82, present: 18, total: 22 }, ...]
+  const { t } = useTranslation();
 
   if (!data || data.length === 0) {
     return (
       <div className="flex items-center justify-center h-32 text-on-surface-variant font-semibold text-sm">
-        No subject attendance recorded yet
+        {t('charts.noSubjectAttendance')}
       </div>
     );
   }
