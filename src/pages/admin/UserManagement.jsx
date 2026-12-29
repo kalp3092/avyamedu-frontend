@@ -1380,11 +1380,20 @@ export default function UserManagement() {
                     className="w-full px-3 py-2 rounded-xl border border-outline bg-surface-container-low text-xs font-semibold text-on-surface focus:outline-none focus:border-primary"
                   >
                     <option value="">No Class Teacher</option>
-                    {teachersList.map(teacher => (
-                      <option key={teacher.id} value={teacher.id}>
-                        {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
-                      </option>
-                    ))}
+                    {teachersList
+                      .filter(teacher => {
+                        if (teacher.id === classAssignClassTeacher) return true
+                        const tSubs = teacher.subjects || []
+                        const tClasses = teacher.assigned_classes || []
+                        const isGeneral = tSubs.includes('General')
+                        const classKey = assigningClass ? `${assigningClass.grade}-${assigningClass.section}` : ''
+                        return isGeneral || tClasses.length === 0 || (classKey && tClasses.includes(classKey))
+                      })
+                      .map(teacher => (
+                        <option key={teacher.id} value={teacher.id}>
+                          {teacher.full_name || `${teacher.first_name} ${teacher.last_name}`}
+                        </option>
+                      ))}
                   </select>
                 </div>
 
@@ -1438,9 +1447,18 @@ export default function UserManagement() {
                             .filter(([s, tid]) => s !== sub && tid)
                             .map(([, tid]) => tid)
                         )
-                        const eligibleTeachers = teachersList.filter(
-                          teacher => !usedElsewhere.has(teacher.id) || classAssignTeachers[sub] === teacher.id
-                        )
+                        const classKey = assigningClass ? `${assigningClass.grade}-${assigningClass.section}` : ''
+                        const eligibleTeachers = teachersList.filter(teacher => {
+                          if (classAssignTeachers[sub] === teacher.id) return true
+                          if (usedElsewhere.has(teacher.id)) return false
+                          const tSubs = teacher.subjects || []
+                          const tClasses = teacher.assigned_classes || []
+                          const isGeneral = tSubs.includes('General')
+                          if (isGeneral) return true
+                          const matchesSubject = tSubs.includes(sub)
+                          const matchesClass = tClasses.length === 0 || (classKey && tClasses.includes(classKey))
+                          return matchesSubject && matchesClass
+                        })
                         return (
                           <div key={sub} className="flex items-center gap-2 bg-surface-container-low p-2.5 rounded-xl border border-outline-variant/30">
                             <span className="text-xs font-bold text-on-surface w-36 truncate" title={sub}>{sub}</span>
