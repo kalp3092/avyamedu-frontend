@@ -176,7 +176,6 @@ export default function UserManagement() {
   }
 
   const handleOpenAssignClassModal = (cls) => {
-    const classKey = `${cls.grade}-${cls.section}`
     const existing = cls.assignments || []
     const subs = []
     const teacherMap = {}
@@ -186,16 +185,6 @@ export default function UserManagement() {
       }
       if (a.subject && a.teacher_id) {
         teacherMap[a.subject] = a.teacher_id
-      }
-    }
-    // Also pre-select subjects/teachers for teachers already assigned to this class
-    for (const teacher of teachersList) {
-      const tClasses = teacher.assigned_classes || []
-      if (!tClasses.includes(classKey)) continue
-      for (const s of (teacher.subjects || [])) {
-        if (!s) continue
-        if (!subs.includes(s)) subs.push(s)
-        if (!teacherMap[s]) teacherMap[s] = teacher.id
       }
     }
     setAssigningClass(cls)
