@@ -176,6 +176,7 @@ export default function UserManagement() {
   }
 
   const handleOpenAssignClassModal = (cls) => {
+    const classKey = `${cls.grade}-${cls.section}`
     const existing = cls.assignments || []
     const subs = []
     const teacherMap = {}
@@ -185,6 +186,16 @@ export default function UserManagement() {
       }
       if (a.subject && a.teacher_id) {
         teacherMap[a.subject] = a.teacher_id
+      }
+    }
+    // Also pre-select subjects/teachers for teachers already assigned to this class
+    for (const teacher of teachersList) {
+      const tClasses = teacher.assigned_classes || []
+      if (!tClasses.includes(classKey)) continue
+      for (const s of (teacher.subjects || [])) {
+        if (!s) continue
+        if (!subs.includes(s)) subs.push(s)
+        if (!teacherMap[s]) teacherMap[s] = teacher.id
       }
     }
     setAssigningClass(cls)
@@ -626,6 +637,7 @@ export default function UserManagement() {
       }
       setModalOpen(false)
       fetchUsers()
+      fetchClasses()
     } catch (err) {
       console.error('Failed to save user:', err)
       setFormError(err.response?.data?.detail || t('userManagement.failedToSubmitRecords'))
@@ -1442,15 +1454,9 @@ export default function UserManagement() {
                     <label className="text-[10px] text-outline font-bold uppercase">{t('userManagement.assignTeachersToSubjects')}</label>
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                       {classAssignSubjects.map(sub => {
-                        const usedElsewhere = new Set(
-                          Object.entries(classAssignTeachers)
-                            .filter(([s, tid]) => s !== sub && tid)
-                            .map(([, tid]) => tid)
-                        )
                         const classKey = assigningClass ? `${assigningClass.grade}-${assigningClass.section}` : ''
                         const eligibleTeachers = teachersList.filter(teacher => {
                           if (classAssignTeachers[sub] === teacher.id) return true
-                          if (usedElsewhere.has(teacher.id)) return false
                           const tSubs = teacher.subjects || []
                           const tClasses = teacher.assigned_classes || []
                           const isGeneral = tSubs.includes('General')
