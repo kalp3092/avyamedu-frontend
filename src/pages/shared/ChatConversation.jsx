@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { getDateLocale } from '../../utils/dateFormat'
@@ -19,30 +19,29 @@ export default function ChatConversation() {
   const [messages, setMessages] = useState([])
   const [inputText, setInputText] = useState('')
   const [recipient, setRecipient] = useState(null)
-  const [ws, setWs] = useState(null)
-  const [isConnected, setIsConnected] = useState(false)
-  
-  // Media Attachment States
+
+  // Media Attachment & Send States
   const [selectedFiles, setSelectedFiles] = useState([])
   const [isUploading, setIsUploading] = useState(false)
   const [isAttachmentMenuOpen, setIsAttachmentMenuOpen] = useState(false)
 
-  // Specific hidden input refs matches to WhatsApp options
+  // Specific hidden input refs matched to attachment options
   const docInputRef = useRef(null)
   const cameraInputRef = useRef(null)
   const galleryInputRef = useRef(null)
   const audioInputRef = useRef(null)
-  
-  // Edit & Delete Options States
-  const [editingMessageId, setEditingMessageId] = useState(null)
-  const [editingText, setEditingText] = useState('')
+
+  // Delete Options Menu State
   const [activeMenuId, setActiveMenuId] = useState(null)
-  
+
   const messagesEndRef = useRef(null)
+  const userId = user?.id
+  const tRef = useRef(t)
+  tRef.current = t
 
   // Scroll to bottom helper
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }
 
   // Resolve backend static upload hosts dynamically
@@ -54,51 +53,63 @@ export default function ChatConversation() {
     return `${backendHost}${url}`
   }
 
-  // Fetch historical messages & other details
-  const loadChatDetails = async () => {
+  const emitUnreadFromConversations = useCallback((convList) => {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+    const total = Array.isArray(convList)
+      ? convList.reduce((sum, c) => sum + (c.conversation_id === conversationId ? 0 : (c.unread_count || 0)), 0)
+      : 0
+    window.dispatchEvent(new CustomEvent('avyamedu:chat-unread', { detail: { unreadCount: total } }))
+  }, [conversationId])
+
+  // Fetch historical messages & recipient details
+  const loadChatDetails = useCallback(async () => {
+    if (!userId || !conversationId) return
+    const translate = tRef.current
     try {
       // 1. Fetch messages
       const { data } = await api.get(`/chat/messages/${conversationId}`)
-      setMessages(data)
-      
+      setMessages(Array.isArray(data) ? data : [])
+
       // 2. Mark messages as read
-      await api.put(`/chat/conversations/${conversationId}/read`)
+      await api.put(`/chat/conversations/${conversationId}/read`).catch(() => {})
 
       // 3. Find other participant info from conversations list
       const resConv = await api.get('/chat/conversations')
-      const match = resConv.data.find(c => c.conversation_id === conversationId)
+      const convList = Array.isArray(resConv.data) ? resConv.data : []
+      emitUnreadFromConversations(convList)
+      const match = convList.find((c) => c.conversation_id === conversationId)
       if (match) {
         setRecipient({
           id: match.other_user_id,
           full_name: match.other_user_name,
           avatar: match.other_user_avatar,
-          role: match.other_user_role || t('chatConversation.contact')
+          role: match.other_user_role || translate('chatConversation.contact'),
         })
       } else {
         // Fallback: decode recipient user ID from conversationId and fetch profile
         const parts = conversationId.split('__')
-        const otherUserId = parts.find(id => id !== user.id)
+        const otherUserId = parts.find((id) => id !== userId)
         try {
           const userRes = await api.get(`/chat/users/${otherUserId}`)
           setRecipient({
             id: userRes.data.id,
             full_name: userRes.data.full_name,
             avatar: userRes.data.avatar,
-            role: userRes.data.role || t('chatConversation.contact')
+            role: userRes.data.role || translate('chatConversation.contact'),
           })
-        } catch (err) {
+        } catch {
           setRecipient({
             id: otherUserId,
-            full_name: t('chatConversation.recipientFallback'),
+            full_name: translate('chatConversation.recipientFallback'),
             avatar: null,
-            role: t('chatConversation.contact')
+            role: translate('chatConversation.contact'),
           })
         }
       }
     } catch (err) {
       console.error('Failed to load chat conversation details:', err)
     }
-  }
+  }, [userId, conversationId, emitUnreadFromConversations])
 
   useEffect(() => {
     // Lock body scroll to prevent page double scrollbars
@@ -109,87 +120,81 @@ export default function ChatConversation() {
   }, [])
 
   useEffect(() => {
-    if (user && conversationId) {
+    if (userId && conversationId) {
       loadChatDetails()
-      setEditingMessageId(null)
-      setEditingText('')
       setActiveMenuId(null)
       setSelectedFiles([])
       setIsAttachmentMenuOpen(false)
     }
-  }, [user, conversationId])
+  }, [userId, conversationId, loadChatDetails])
 
-  // Establish WebSocket connection — auto-reconnects on drop (a Render
-  // free-tier restart, a network blip, etc.) after a short delay, mirroring
-  // the mobile app's 3s retry. Without this, once the socket closed the send
-  // button stayed disabled (isConnected stuck false) until the whole page
-  // was reloaded, which is what made it look "stuck" after typing.
+  // Visibility and online-gated 10s HTTP polling for new messages
   useEffect(() => {
-    if (!user || !conversationId) return
+    if (!userId || !conversationId) return
 
     let cancelled = false
-    let socket = null
-    let reconnectTimer = null
+    let pollTimer = null
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
-    const connect = () => {
-      const token = localStorage.getItem('access_token')
-      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
-      const wsBase = apiBase.replace('http://', 'ws://').replace('https://', 'wss://').replace('/api', '')
-      const wsUrl = `${wsBase}/ws/chat/${conversationId}?token=${token}`
-
-      socket = new WebSocket(wsUrl)
-      setWs(socket)
-
-      socket.onopen = () => {
-        setIsConnected(true)
-      }
-
-      socket.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data)
-          if (msg.action === 'edit') {
-            // Update the message in-place
-            setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, content: msg.content, is_edited: true } : m))
-          } else if (msg.action === 'delete') {
-            // Mark the message as deleted in-place
-            setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, content: msg.content, is_deleted: true } : m))
-          } else {
-            // Standard send/receive new message
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === msg.id)) return prev
-              return [...prev, msg]
-            })
-
-            if (msg.sender_id !== user.id) {
-              api.put(`/chat/conversations/${conversationId}/read`).catch(console.error)
-            }
-          }
-        } catch (err) {
-          console.error('WebSocket parsing error:', err)
+    const pollMessages = async () => {
+      if (cancelled || !isVisible() || !isOnline()) return
+      try {
+        const { data } = await api.get(`/chat/messages/${conversationId}`)
+        if (cancelled) return
+        const nextList = Array.isArray(data) ? data : []
+        setMessages(nextList)
+        const hasUnreadIncoming = nextList.some((m) => m.sender_id !== userId && !m.is_read)
+        if (hasUnreadIncoming) {
+          api.put(`/chat/conversations/${conversationId}/read`).catch(() => {})
         }
-      }
-
-      socket.onclose = () => {
-        setIsConnected(false)
-        if (!cancelled) {
-          reconnectTimer = setTimeout(connect, 3000)
-        }
-      }
-
-      socket.onerror = (err) => {
-        console.error('WebSocket connection error:', err)
-        setIsConnected(false)
+      } catch (err) {
+        console.error('Failed to poll chat messages:', err)
       }
     }
 
-    connect()
+    const startPolling = () => {
+      if (pollTimer) return
+      pollTimer = setInterval(pollMessages, 10000)
+    }
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer)
+        pollTimer = null
+      }
+    }
+
+    if (isVisible()) {
+      startPolling()
+    }
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        startPolling()
+        pollMessages()
+      } else {
+        stopPolling()
+      }
+    }
+
+    const handleOnline = () => {
+      if (isVisible()) {
+        startPolling()
+        pollMessages()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('online', handleOnline)
 
     return () => {
       cancelled = true
-      if (reconnectTimer) clearTimeout(reconnectTimer)
-      if (socket) socket.close()
+      stopPolling()
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('online', handleOnline)
     }
-  }, [user, conversationId])
+  }, [userId, conversationId])
 
   useEffect(() => {
     scrollToBottom()
@@ -199,33 +204,33 @@ export default function ChatConversation() {
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files)
     if (!files.length) return
-    
-    const newFiles = files.map(file => {
+
+    const newFiles = files.map((file) => {
       const isImg = file.type.startsWith('image/')
       return {
         file,
         name: file.name,
         type: file.type,
-        previewUrl: isImg ? URL.createObjectURL(file) : null
+        previewUrl: isImg ? URL.createObjectURL(file) : null,
       }
     })
-    
-    setSelectedFiles(prev => [...prev, ...newFiles])
+
+    setSelectedFiles((prev) => [...prev, ...newFiles])
     e.target.value = '' // Reset native selector value
   }
 
   const handleRemoveSelectedFile = (idx) => {
-    setSelectedFiles(prev => {
+    setSelectedFiles((prev) => {
       const target = prev[idx]
-      if (target.previewUrl) URL.revokeObjectURL(target.previewUrl)
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl)
       return prev.filter((_, i) => i !== idx)
     })
   }
 
-  // Handle WhatsApp media transmission
+  // Handle message submission over HTTP POST
   const handleSendMessage = async (e) => {
     e.preventDefault()
-    if ((!inputText.trim() && selectedFiles.length === 0) || !ws || ws.readyState !== WebSocket.OPEN) return
+    if ((!inputText.trim() && selectedFiles.length === 0) || isUploading) return
 
     setIsUploading(true)
     const uploadedUrls = []
@@ -235,11 +240,11 @@ export default function ChatConversation() {
       for (const sf of selectedFiles) {
         const formData = new FormData()
         formData.append('file', sf.file)
-        
+
         const { data } = await api.post('/upload', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+          headers: { 'Content-Type': 'multipart/form-data' },
         })
-        if (data.url) {
+        if (data?.url) {
           uploadedUrls.push(data.url)
         }
       }
@@ -250,44 +255,45 @@ export default function ChatConversation() {
       return
     }
 
-    const parts = conversationId.split('__')
-    const receiverId = parts.find(id => id !== user.id)
+    try {
+      // 2. Submit message over HTTP POST
+      const { data: created } = await api.post(`/chat/messages/${conversationId}`, {
+        content: inputText,
+        attachments: uploadedUrls,
+      })
 
-    // 2. Submit payload over WebSockets
-    const payload = {
-      receiver_id: receiverId,
-      content: inputText,
-      attachments: uploadedUrls
+      if (created && created.id) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === created.id)) return prev
+          return [...prev, created]
+        })
+      }
+
+      // Cleanup states on successful send
+      setInputText('')
+      selectedFiles.forEach((sf) => {
+        if (sf.previewUrl) URL.revokeObjectURL(sf.previewUrl)
+      })
+      setSelectedFiles([])
+    } catch (err) {
+      console.error('Failed to send message:', err)
+    } finally {
+      setIsUploading(false)
     }
-
-    ws.send(JSON.stringify(payload))
-    
-    // Cleanup states
-    setInputText('')
-    selectedFiles.forEach(sf => {
-      if (sf.previewUrl) URL.revokeObjectURL(sf.previewUrl)
-    })
-    setSelectedFiles([])
-    setIsUploading(false)
   }
 
-  // Handle Edit Action
-  const handleSaveEdit = (e) => {
-    e.preventDefault()
-    if (!editingText.trim() || !ws || ws.readyState !== WebSocket.OPEN) return
-    
-    ws.send(JSON.stringify({
-      action: 'edit',
-      message_id: editingMessageId,
-      content: editingText
-    }))
-    setEditingMessageId(null)
-    setEditingText('')
-  }
-
-  const handleCancelEdit = () => {
-    setEditingMessageId(null)
-    setEditingText('')
+  // Handle Delete Action over HTTP DELETE
+  const handleDeleteMessage = async (messageId) => {
+    setActiveMenuId(null)
+    if (!window.confirm(t('chatConversation.confirmDeleteMessage'))) return
+    try {
+      await api.delete(`/chat/messages/${conversationId}/${messageId}`)
+      setMessages((prev) =>
+        prev.map((m) => (m.id === messageId ? { ...m, content: '', attachments: [], is_deleted: true } : m))
+      )
+    } catch (err) {
+      console.error('Failed to delete message:', err)
+    }
   }
 
   // Format timestamp for display
@@ -296,7 +302,7 @@ export default function ChatConversation() {
     try {
       const date = new Date(timeStr)
       return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
-    } catch (e) {
+    } catch {
       return ''
     }
   }
@@ -304,13 +310,13 @@ export default function ChatConversation() {
   // Group messages chronologically by date headers (e.g. "Today", "Yesterday", "July 2")
   const renderMessageGroups = () => {
     const groups = {}
-    messages.forEach(m => {
+    messages.forEach((m) => {
       try {
         const d = new Date(m.created_at)
         const dateStr = d.toDateString()
         if (!groups[dateStr]) groups[dateStr] = []
         groups[dateStr].push(m)
-      } catch (e) {
+      } catch {
         if (!groups['Unknown']) groups['Unknown'] = []
         groups['Unknown'].push(m)
       }
@@ -328,7 +334,7 @@ export default function ChatConversation() {
       return date.toLocaleDateString(locale, { weekday: 'long', month: 'short', day: 'numeric' })
     }
 
-    return Object.keys(groups).map(dateStr => (
+    return Object.keys(groups).map((dateStr) => (
       <div key={dateStr} className="space-y-4">
         {/* Date Divider Header */}
         <div className="flex justify-center my-4 animate-fadeIn">
@@ -339,7 +345,7 @@ export default function ChatConversation() {
 
         {/* Group Messages */}
         {groups[dateStr].map((msg, index) => {
-          const isMine = msg.sender_id === user.id
+          const isMine = msg.sender_id === userId
           const isMenuOpen = activeMenuId === msg.id
           return (
             <div
@@ -347,9 +353,8 @@ export default function ChatConversation() {
               className={`flex ${isMine ? 'justify-end' : 'justify-start'} animate-fadeIn group/msg relative`}
             >
               <div className={`flex flex-col max-w-[70%] ${isMine ? 'items-end' : 'items-start'}`}>
-                
                 <div className="flex items-center gap-2 max-w-full">
-                  {/* Delete/Edit options menu for my own active messages */}
+                  {/* Delete options menu for my own active messages */}
                   {isMine && !msg.is_deleted && (
                     <div className="relative opacity-0 group-hover/msg:opacity-100 transition-opacity duration-150 shrink-0">
                       <button
@@ -359,30 +364,12 @@ export default function ChatConversation() {
                       >
                         <Icon name="more_vert" className="text-sm" />
                       </button>
-                      
+
                       {isMenuOpen && (
                         <div className="absolute right-0 bottom-7 z-30 bg-surface-container-lowest border border-outline-variant/35 rounded-xl shadow-lg p-1 w-24 text-left animate-scaleIn">
                           <button
-                            onClick={() => {
-                              setEditingMessageId(msg.id)
-                              setEditingText(msg.content)
-                              setActiveMenuId(null)
-                            }}
-                            className="w-full px-2.5 py-1.5 hover:bg-surface-container-low rounded-lg text-[10px] font-bold text-on-surface flex items-center gap-1.5 cursor-pointer border-none bg-transparent"
-                          >
-                            <Icon name="edit" className="text-xs" />
-                            <span>{t('chatConversation.edit')}</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              if (window.confirm(t('chatConversation.confirmDeleteMessage'))) {
-                                ws.send(JSON.stringify({
-                                  action: 'delete',
-                                  message_id: msg.id
-                                }))
-                              }
-                              setActiveMenuId(null)
-                            }}
+                            type="button"
+                            onClick={() => handleDeleteMessage(msg.id)}
                             className="w-full px-2.5 py-1.5 hover:bg-red-50 rounded-lg text-[10px] font-bold text-error flex items-center gap-1.5 cursor-pointer border-none bg-transparent"
                           >
                             <Icon name="delete" className="text-xs" />
@@ -413,48 +400,48 @@ export default function ChatConversation() {
 
                           if (isImg) {
                             return (
-                              <img 
-                                key={attIdx} 
-                                src={fullUrl} 
-                                alt="Attachment" 
+                              <img
+                                key={attIdx}
+                                src={fullUrl}
+                                alt="Attachment"
                                 onClick={() => window.open(fullUrl, '_blank')}
-                                className="max-w-full max-h-48 object-cover rounded-xl mt-1 cursor-pointer border border-outline-variant/10 shadow-xs hover:opacity-95 transition-opacity" 
+                                className="max-w-full max-h-48 object-cover rounded-xl mt-1 cursor-pointer border border-outline-variant/10 shadow-xs hover:opacity-95 transition-opacity"
                               />
                             )
                           }
 
                           if (isVid) {
                             return (
-                              <video 
-                                key={attIdx} 
-                                src={fullUrl} 
-                                controls 
-                                className="max-w-full rounded-xl mt-1 shadow-xs border border-outline-variant/10" 
+                              <video
+                                key={attIdx}
+                                src={fullUrl}
+                                controls
+                                className="max-w-full rounded-xl mt-1 shadow-xs border border-outline-variant/10"
                               />
                             )
                           }
 
                           if (isAud) {
                             return (
-                              <audio 
-                                key={attIdx} 
-                                src={fullUrl} 
-                                controls 
-                                className="max-w-full mt-1 scale-95 origin-left" 
+                              <audio
+                                key={attIdx}
+                                src={fullUrl}
+                                controls
+                                className="max-w-full mt-1 scale-95 origin-left"
                               />
                             )
                           }
 
                           const fileName = attUrl.split('/').pop()
                           return (
-                            <a 
+                            <a
                               key={attIdx}
-                              href={fullUrl} 
-                              target="_blank" 
-                              rel="noopener noreferrer" 
+                              href={fullUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className={`flex items-center gap-2 p-2.5 rounded-xl border border-outline-variant/20 transition-colors mt-1 ${
-                                isMine 
-                                  ? 'bg-primary-container/10 hover:bg-primary-container/20 text-on-primary' 
+                                isMine
+                                  ? 'bg-primary-container/10 hover:bg-primary-container/20 text-on-primary'
                                   : 'bg-surface-container-high/40 hover:bg-surface-container-high text-on-surface'
                               }`}
                             >
@@ -476,15 +463,12 @@ export default function ChatConversation() {
                     )}
                   </div>
                 </div>
-                
+
                 {/* Timestamp & metadata */}
                 <div className="flex items-center gap-1 mt-1 px-1">
                   <span className="text-[9px] text-outline font-bold">
                     {formatMsgTime(msg.created_at)}
                   </span>
-                  {msg.is_edited && !msg.is_deleted && (
-                    <span className="text-[8px] text-outline font-medium italic">{t('chatConversation.edited')}</span>
-                  )}
                   {isMine && !msg.is_deleted && (
                     <Icon
                       name={msg.is_read ? 'done_all' : 'done'}
@@ -501,7 +485,7 @@ export default function ChatConversation() {
   }
 
   // Simulated presence status
-  const isOnline = recipient ? recipient.id.charCodeAt(recipient.id.length - 1) % 2 === 0 : false
+  const isOnline = recipient?.id ? recipient.id.charCodeAt(recipient.id.length - 1) % 2 === 0 : false
 
   return (
     <DashboardLayout fixedHeight={true} noPadding={true}>
@@ -545,8 +529,7 @@ export default function ChatConversation() {
                   {recipient?.full_name || t('chatConversation.loadingChat')}
                 </h3>
                 <p className="text-[9px] text-outline font-semibold uppercase flex items-center gap-1 mt-0.5">
-                  <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-500' : 'bg-red-400'}`} />
-                  <span>{isConnected ? t('chatConversation.connected') : t('chatConversation.connecting')}</span>
+                  <span>{recipient?.role || t('chatConversation.contact')}</span>
                 </p>
               </div>
             </div>
@@ -558,7 +541,7 @@ export default function ChatConversation() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Hidden File Picker Inputs matches to WhatsApp categories */}
+          {/* Hidden File Picker Inputs matched to attachment categories */}
           <input
             type="file"
             ref={docInputRef}
@@ -620,143 +603,112 @@ export default function ChatConversation() {
             </div>
           )}
 
-          {/* Message Input / Inline Edit Box Form */}
+          {/* Message Input Box Form */}
           <div className="p-3 border-t border-outline-variant/20 bg-surface-container-lowest">
-            {editingMessageId ? (
-              <form onSubmit={handleSaveEdit} className="flex gap-2 items-center">
-                <div className="flex-1 bg-surface-container-low border border-outline rounded-2xl px-4 py-2 flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex flex-col min-w-0 flex-1 text-left">
-                    <span className="text-[9px] text-primary font-bold uppercase">{t('chatConversation.editingMessage')}</span>
-                    <input
-                      type="text"
-                      value={editingText}
-                      onChange={(e) => setEditingText(e.target.value)}
-                      className="w-full bg-transparent text-xs font-semibold focus:outline-none text-on-surface"
-                      required
-                    />
-                  </div>
-                  <button 
-                    type="button"
-                    onClick={handleCancelEdit}
-                    className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-surface-container-high text-outline text-xs cursor-pointer border-none bg-transparent"
-                  >
-                    <Icon name="close" className="text-sm" />
-                  </button>
-                </div>
+            <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
+
+              {/* Paperclip attachment menu toggler */}
+              <div className="relative">
                 <button
-                  type="submit"
-                  disabled={!editingText.trim() || !isConnected}
-                  className="w-10 h-10 shrink-0 bg-primary text-on-primary rounded-full flex items-center justify-center shadow-md hover:bg-opacity-95 disabled:opacity-40 transition-colors active:scale-95 duration-100 cursor-pointer border-none"
-                >
-                  <Icon name="check" className="text-base" />
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
-                
-                {/* Paperclip attachment menu toggler */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    disabled={isUploading}
-                    onClick={() => setIsAttachmentMenuOpen(!isAttachmentMenuOpen)}
-                    className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center shadow-xs transition-colors active:scale-95 duration-100 cursor-pointer border-none disabled:opacity-55 ${
-                      isAttachmentMenuOpen 
-                        ? 'bg-primary text-on-primary' 
-                        : 'bg-surface-container-low hover:bg-surface-container-high text-primary'
-                    }`}
-                  >
-                    <Icon name={isAttachmentMenuOpen ? 'close' : 'add'} className="text-lg" />
-                  </button>
-
-                  {/* Floating WhatsApp Menu */}
-                  {isAttachmentMenuOpen && (
-                    <div className="absolute bottom-12 left-0 mb-2 bg-surface-container-lowest border border-outline-variant/30 rounded-2xl shadow-xl p-3.5 flex gap-4 animate-scaleIn z-50">
-                      {/* Document */}
-                      <div className="flex flex-col items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            docInputRef.current.click()
-                            setIsAttachmentMenuOpen(false)
-                          }}
-                          className="w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
-                        >
-                          <Icon name="description" className="text-lg" />
-                        </button>
-                        <span className="text-[9px] font-bold text-outline">{t('chatConversation.documentLabel')}</span>
-                      </div>
-
-                      {/* Camera */}
-                      <div className="flex flex-col items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            cameraInputRef.current.click()
-                            setIsAttachmentMenuOpen(false)
-                          }}
-                          className="w-11 h-11 rounded-full bg-pink-600 hover:bg-pink-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
-                        >
-                          <Icon name="photo_camera" className="text-lg" />
-                        </button>
-                        <span className="text-[9px] font-bold text-outline">{t('chatConversation.camera')}</span>
-                      </div>
-
-                      {/* Gallery */}
-                      <div className="flex flex-col items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            galleryInputRef.current.click()
-                            setIsAttachmentMenuOpen(false)
-                          }}
-                          className="w-11 h-11 rounded-full bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
-                        >
-                          <Icon name="image" className="text-lg" />
-                        </button>
-                        <span className="text-[9px] font-bold text-outline">{t('chatConversation.gallery')}</span>
-                      </div>
-
-                      {/* Audio */}
-                      <div className="flex flex-col items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            audioInputRef.current.click()
-                            setIsAttachmentMenuOpen(false)
-                          }}
-                          className="w-11 h-11 rounded-full bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
-                        >
-                          <Icon name="volume_up" className="text-lg" />
-                        </button>
-                        <span className="text-[9px] font-bold text-outline">{t('chatConversation.audio')}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <input
-                  type="text"
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder={isUploading ? t('chatConversation.uploadingFiles') : t('chatConversation.typeMessage')}
+                  type="button"
                   disabled={isUploading}
-                  className="flex-1 px-4 py-3 border border-outline bg-surface-container-low rounded-2xl text-xs font-semibold focus:outline-none focus:border-primary text-on-surface disabled:opacity-75"
-                />
-                
-                <button
-                  type="submit"
-                  disabled={(!inputText.trim() && selectedFiles.length === 0) || !isConnected || isUploading}
-                  className="w-10 h-10 shrink-0 bg-primary text-on-primary rounded-full flex items-center justify-center shadow-md hover:bg-opacity-95 disabled:opacity-40 transition-colors active:scale-95 duration-100 cursor-pointer border-none"
+                  onClick={() => setIsAttachmentMenuOpen(!isAttachmentMenuOpen)}
+                  className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center shadow-xs transition-colors active:scale-95 duration-100 cursor-pointer border-none disabled:opacity-55 ${
+                    isAttachmentMenuOpen
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-surface-container-low hover:bg-surface-container-high text-primary'
+                  }`}
                 >
-                  {isUploading ? (
-                    <div className="w-4 h-4 border-2 border-on-primary border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Icon name="send" className="text-base" />
-                  )}
+                  <Icon name={isAttachmentMenuOpen ? 'close' : 'add'} className="text-lg" />
                 </button>
-              </form>
-            )}
+
+                {/* Floating Attachment Menu */}
+                {isAttachmentMenuOpen && (
+                  <div className="absolute bottom-12 left-0 mb-2 bg-surface-container-lowest border border-outline-variant/30 rounded-2xl shadow-xl p-3.5 flex gap-4 animate-scaleIn z-50">
+                    {/* Document */}
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          docInputRef.current.click()
+                          setIsAttachmentMenuOpen(false)
+                        }}
+                        className="w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
+                      >
+                        <Icon name="description" className="text-lg" />
+                      </button>
+                      <span className="text-[9px] font-bold text-outline">{t('chatConversation.documentLabel')}</span>
+                    </div>
+
+                    {/* Camera */}
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cameraInputRef.current.click()
+                          setIsAttachmentMenuOpen(false)
+                        }}
+                        className="w-11 h-11 rounded-full bg-pink-600 hover:bg-pink-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
+                      >
+                        <Icon name="photo_camera" className="text-lg" />
+                      </button>
+                      <span className="text-[9px] font-bold text-outline">{t('chatConversation.camera')}</span>
+                    </div>
+
+                    {/* Gallery */}
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          galleryInputRef.current.click()
+                          setIsAttachmentMenuOpen(false)
+                        }}
+                        className="w-11 h-11 rounded-full bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
+                      >
+                        <Icon name="image" className="text-lg" />
+                      </button>
+                      <span className="text-[9px] font-bold text-outline">{t('chatConversation.gallery')}</span>
+                    </div>
+
+                    {/* Audio */}
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioInputRef.current.click()
+                          setIsAttachmentMenuOpen(false)
+                        }}
+                        className="w-11 h-11 rounded-full bg-orange-600 hover:bg-orange-700 text-white flex items-center justify-center shadow-md active:scale-95 duration-100 border-none cursor-pointer"
+                      >
+                        <Icon name="volume_up" className="text-lg" />
+                      </button>
+                      <span className="text-[9px] font-bold text-outline">{t('chatConversation.audio')}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                placeholder={isUploading ? t('chatConversation.uploadingFiles') : t('chatConversation.typeMessage')}
+                disabled={isUploading}
+                className="flex-1 px-4 py-3 border border-outline bg-surface-container-low rounded-2xl text-xs font-semibold focus:outline-none focus:border-primary text-on-surface disabled:opacity-75"
+              />
+
+              <button
+                type="submit"
+                disabled={(!inputText.trim() && selectedFiles.length === 0) || isUploading}
+                className="w-10 h-10 shrink-0 bg-primary text-on-primary rounded-full flex items-center justify-center shadow-md hover:bg-opacity-95 disabled:opacity-40 transition-colors active:scale-95 duration-100 cursor-pointer border-none"
+              >
+                {isUploading ? (
+                  <div className="w-4 h-4 border-2 border-on-primary border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <Icon name="send" className="text-base" />
+                )}
+              </button>
+            </form>
           </div>
 
         </div>

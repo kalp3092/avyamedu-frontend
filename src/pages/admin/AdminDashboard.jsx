@@ -1,7 +1,6 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useAuth } from '../../context/AuthContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
@@ -16,12 +15,6 @@ export default function AdminDashboard() {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
   const locale = getDateLocale(i18n?.language || 'en')
-  const { refreshUser } = useAuth() || {}
-
-  useEffect(() => {
-    refreshUser?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)

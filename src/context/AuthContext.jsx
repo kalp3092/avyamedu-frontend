@@ -1,7 +1,7 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import PropTypes from 'prop-types'
 import i18n from '../i18n'
-import api from '../api/axios'
+import api, { clearApiCache } from '../api/axios'
 
 const AuthContext = createContext(null)
 
@@ -94,6 +94,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [linkedProfiles, setLinkedProfiles] = useState([])
+  const lastAuthRefreshRef = useRef(0)
 
   const fetchLinkedProfiles = useCallback(async () => {
     try {
@@ -110,6 +111,7 @@ export function AuthProvider({ children }) {
   // until the user logged out and back in. Stable via useCallback so the
   // poll/focus effect below doesn't need to depend on it.
   const refreshUser = useCallback(async () => {
+    lastAuthRefreshRef.current = Date.now()
     try {
       const { data } = await api.get('/auth/me')
       const rawUser = data?.id ? data : (data?.user || data)
@@ -210,24 +212,53 @@ export function AuthProvider({ children }) {
 
   // Keeps every page's view of assigned_classes/subjects/org_name fresh without
   // each one having to remember to refetch itself — a single shared poll,
-  // plus an immediate refresh whenever the tab/window regains focus so
-  // coming back from being away doesn't wait out the poll interval.
+  // plus a cooldown-gated refresh when the tab becomes visible.
   useEffect(() => {
     if (!user) {
       setLinkedProfiles([])
       return
     }
     fetchLinkedProfiles()
-    const interval = setInterval(refreshUser, 60000)
-    const handleFocus = () => {
-      if (document.visibilityState === 'visible') refreshUser()
+
+    let interval = null
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+
+    const startPolling = () => {
+      if (interval) return
+      interval = setInterval(() => {
+        if (isVisible() && isOnline()) {
+          refreshUser()
+        }
+      }, 900000)
     }
-    document.addEventListener('visibilitychange', handleFocus)
-    window.addEventListener('focus', handleFocus)
+
+    const stopPolling = () => {
+      if (interval) {
+        clearInterval(interval)
+        interval = null
+      }
+    }
+
+    if (isVisible()) {
+      startPolling()
+    }
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        startPolling()
+        if (isOnline() && Date.now() - lastAuthRefreshRef.current >= 120000) {
+          refreshUser()
+        }
+      } else {
+        stopPolling()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
     return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', handleFocus)
-      window.removeEventListener('focus', handleFocus)
+      stopPolling()
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
     // Depends on user?.id, not user itself — refreshUser() replaces the
     // whole user object every time it succeeds, and depending on the object
@@ -253,6 +284,7 @@ export function AuthProvider({ children }) {
   }
 
   const logout = () => {
+    clearApiCache()
     const currentUserId = user?.id || safeParseJson(localStorage.getItem('user'), null)?.id
 
     const savedList = getSavedAccountsList().filter(acc => acc.user_id !== currentUserId)
@@ -292,6 +324,7 @@ export function AuthProvider({ children }) {
     const targetAcc = savedList.find(acc => acc.user_id === targetUserId)
     if (!targetAcc) return null
 
+    clearApiCache()
     const nextUser = extractSavedUser(targetAcc)
     localStorage.setItem('access_token', targetAcc.access_token)
     localStorage.setItem('refresh_token', targetAcc.refresh_token)
@@ -304,6 +337,7 @@ export function AuthProvider({ children }) {
 
   const switchRole = async (targetUserId) => {
     const { data } = await api.post('/auth/switch-role', { target_user_id: targetUserId })
+    clearApiCache()
     localStorage.setItem('access_token', data.access)
     localStorage.setItem('refresh_token', data.refresh)
     localStorage.setItem('user', JSON.stringify(data.user))
@@ -313,6 +347,7 @@ export function AuthProvider({ children }) {
   }
 
   const addAccount = () => {
+    clearApiCache()
     let savedList = getSavedAccountsList()
 
     if (user?.id) {

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
@@ -11,6 +11,8 @@ const require = createRequire(import.meta.url);
 const esbuild = require(path.join(frontendRoot, 'node_modules', 'esbuild'));
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avyamedu-frontend-tests-'));
+const shimmedDir = path.join(tempDir, 'shimmed');
+const unshimmedDir = path.join(tempDir, 'unshimmed');
 
 const testShimsPlugin = {
   name: 'avyamedu-frontend-test-shims',
@@ -29,7 +31,10 @@ const testShimsPlugin = {
     // Intercept api/axios, i18n, Icon, NotificationContext relative imports from anywhere inside src/
     build.onResolve({ filter: /\/api\/axios(\.js)?$/ }, () => ({ path: 'api/axios', namespace: 'shim' }));
     build.onResolve({ filter: /(^|\/)i18n(\/index(\.js)?)?$/ }, () => ({ path: 'i18n', namespace: 'shim' }));
-    build.onResolve({ filter: /\/context\/NotificationContext(\.jsx?)?$/ }, () => ({ path: 'context/NotificationContext', namespace: 'shim' }));
+    build.onResolve({ filter: /\/context\/NotificationContext(\.jsx?)?$/ }, (args) => {
+      if (args.kind === 'entry-point') return;
+      return { path: 'context/NotificationContext', namespace: 'shim' };
+    });
 
     build.onLoad({ filter: /.*/, namespace: 'shim' }, (args) => {
       switch (args.path) {
@@ -85,6 +90,7 @@ const testShimsPlugin = {
               const S = () => globalThis.__AVYAM_SHIMS__.router;
               export function useNavigate() { return S().navigate; }
               export function useLocation() { return S().location; }
+              export function useParams() { return S().params || {}; }
               export function NavLink({ to, children, className, ...rest }) {
                 const cls = typeof className === 'function' ? className({ isActive: false }) : className;
                 return R.createElement('a', { href: typeof to === 'string' ? to : to?.pathname || '#', className: cls, ...rest }, children);
@@ -116,6 +122,9 @@ const testShimsPlugin = {
           return {
             loader: 'js',
             contents: `
+              export function clearApiCache() {
+                globalThis.__AVYAM_SHIMS__.api.clearApiCache?.();
+              }
               const proxy = {
                 get: (...a) => globalThis.__AVYAM_SHIMS__.api.get(...a),
                 post: (...a) => globalThis.__AVYAM_SHIMS__.api.post(...a),
@@ -182,7 +191,7 @@ const testShimsPlugin = {
             contents: `
               export function NotificationProvider({ children }) { return children; }
               export function useNotifications() {
-                return { unreadCount: 0, notifications: [], refreshUnread: () => {}, refreshUnreadCount: () => {}, markAllRead: () => {} };
+                return globalThis.__AVYAM_SHIMS__.notifications || { unreadCount: 0, unreadLoaded: true, notifications: [], refreshUnread: () => {}, refreshUnreadCount: () => {}, markAllRead: () => {} };
               }
             `,
           };
@@ -197,6 +206,8 @@ try {
   await esbuild.build({
     entryPoints: {
       AuthContext: path.join(frontendRoot, 'src', 'context', 'AuthContext.jsx'),
+      NotificationContext: path.join(frontendRoot, 'src', 'context', 'NotificationContext.jsx'),
+      ConversationSidebar: path.join(frontendRoot, 'src', 'components', 'chat', 'ConversationSidebar.jsx'),
       NewAnnouncement: path.join(frontendRoot, 'src', 'pages', 'admin', 'NewAnnouncement.jsx'),
       AdminReports: path.join(frontendRoot, 'src', 'pages', 'admin', 'AdminReports.jsx'),
       AdminDashboard: path.join(frontendRoot, 'src', 'pages', 'admin', 'AdminDashboard.jsx'),
@@ -204,6 +215,7 @@ try {
       AdminSettings: path.join(frontendRoot, 'src', 'pages', 'admin', 'AdminSettings.jsx'),
       SuperAdminSettings: path.join(frontendRoot, 'src', 'pages', 'superadmin', 'SuperAdminSettings.jsx'),
       NotificationCenter: path.join(frontendRoot, 'src', 'pages', 'shared', 'NotificationCenter.jsx'),
+      ChatConversation: path.join(frontendRoot, 'src', 'pages', 'shared', 'ChatConversation.jsx'),
       StudentDashboard: path.join(frontendRoot, 'src', 'pages', 'student', 'StudentDashboard.jsx'),
       StudentAttendanceDetails: path.join(frontendRoot, 'src', 'pages', 'student', 'StudentAttendanceDetails.jsx'),
       TeacherDashboard: path.join(frontendRoot, 'src', 'pages', 'teacher', 'TeacherDashboard.jsx'),
@@ -212,7 +224,7 @@ try {
       notificationL10n: path.join(frontendRoot, 'src', 'utils', 'notificationL10n.js'),
       dateFormat: path.join(frontendRoot, 'src', 'utils', 'dateFormat.js'),
     },
-    outdir: tempDir,
+    outdir: shimmedDir,
     outExtension: { '.js': '.mjs' },
     bundle: true,
     splitting: true,
@@ -220,6 +232,9 @@ try {
     platform: 'node',
     target: 'node22',
     jsx: 'automatic',
+    define: {
+      'import.meta.env': '{}',
+    },
     loader: {
       '.png': 'dataurl',
       '.jpg': 'dataurl',
@@ -230,13 +245,42 @@ try {
     logLevel: 'silent',
   });
 
-  const testFile = path.join(__dirname, 'frontend.test.mjs');
-  const result = spawnSync(process.execPath, ['--test', testFile], {
+  const axiosEntryUrl = pathToFileURL(path.join(frontendRoot, 'node_modules', 'axios', 'index.js')).href;
+  await esbuild.build({
+    entryPoints: {
+      axios: path.join(frontendRoot, 'src', 'api', 'axios.js'),
+      cacheStorage: path.join(frontendRoot, 'src', 'api', 'cacheStorage.js'),
+    },
+    outdir: unshimmedDir,
+    outExtension: { '.js': '.mjs' },
+    bundle: true,
+    splitting: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node22',
+    define: {
+      'import.meta.env': '{}',
+    },
+    plugins: [
+      {
+        name: 'external-axios-absolute',
+        setup(build) {
+          build.onResolve({ filter: /^axios$/ }, () => ({ path: axiosEntryUrl, external: true }));
+        },
+      },
+    ],
+    logLevel: 'silent',
+  });
+
+  const frontendTestFile = path.join(__dirname, 'frontend.test.mjs');
+  const cacheTestFile = path.join(__dirname, 'cache_and_polling.test.mjs');
+  const result = spawnSync(process.execPath, ['--test', frontendTestFile, cacheTestFile], {
     cwd: frontendRoot,
     stdio: 'inherit',
     env: {
       ...process.env,
-      AVYAMEDU_FRONTEND_BUNDLE_DIR: tempDir,
+      AVYAMEDU_FRONTEND_BUNDLE_DIR: shimmedDir,
+      AVYAMEDU_FRONTEND_UNSHIMMED_DIR: unshimmedDir,
     },
   });
 

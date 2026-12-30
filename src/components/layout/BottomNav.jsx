@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
-import api from '../../api/axios'
+import api, { clearApiCache } from '../../api/axios'
 import Icon from '../common/Icon'
 
 const NAV_ITEMS = {
@@ -59,33 +59,101 @@ export default function BottomNav({ role = 'student' }) {
   const [isOpen, setIsOpen] = useState(false)
   const [savedAccounts, setSavedAccounts] = useState([])
   
-  // Chat Unread Count Notification badge State
-  const [chatUnreadCount, setChatUnreadCount] = useState(0)
-  
+  // Chat Unread Count Notification badge State (scoped by userId to avoid stale flash on account switch)
+  const [chatUnreadState, setChatUnreadState] = useState({ userId: user?.id, count: 0 })
+  const chatUnreadCount = chatUnreadState.userId === user?.id ? chatUnreadState.count : 0
+
   // Long press timer references
   const timerRef = useRef(null)
   const isLongPress = useRef(false)
+  const lastUnreadFetchRef = useRef(0)
+  const activeUserIdRef = useRef(user?.id)
+  const requestGenRef = useRef(0)
 
   // Fetch unread messages tally
-  const fetchChatUnreadCount = async () => {
-    if (!user) return
+  const fetchChatUnreadCount = useCallback(async () => {
+    const reqUserId = user?.id
+    if (!reqUserId) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const reqGen = ++requestGenRef.current
+    lastUnreadFetchRef.current = Date.now()
     try {
       const { data } = await api.get('/chat/conversations')
-      const total = data.reduce((sum, c) => sum + (c.unread_count || 0), 0)
-      setChatUnreadCount(total)
+      if (activeUserIdRef.current !== reqUserId || requestGenRef.current !== reqGen) return
+      const total = Array.isArray(data) ? data.reduce((sum, c) => sum + (c.unread_count || 0), 0) : 0
+      setChatUnreadState({ userId: reqUserId, count: total })
     } catch (err) {
+      if (activeUserIdRef.current !== reqUserId || requestGenRef.current !== reqGen) return
       console.error('Failed to load chat unread count inside BottomNav:', err)
     }
-  }
+  }, [user?.id])
 
   useEffect(() => {
-    if (user) {
-      fetchChatUnreadCount()
-      // Poll every 12 seconds to sync unread badge counts in real-time
-      const interval = setInterval(fetchChatUnreadCount, 12000)
-      return () => clearInterval(interval)
+    activeUserIdRef.current = user?.id
+    requestGenRef.current += 1
+    lastUnreadFetchRef.current = 0
+    setChatUnreadState({ userId: user?.id, count: 0 })
+
+    if (!user?.id) {
+      return
     }
-  }, [user, location.pathname])
+
+    let interval = null
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+
+    const startPolling = () => {
+      if (interval) return
+      interval = setInterval(() => {
+        if (isVisible() && isOnline()) {
+          fetchChatUnreadCount()
+        }
+      }, 120000)
+    }
+
+    const stopPolling = () => {
+      if (interval) {
+        clearInterval(interval)
+        interval = null
+      }
+    }
+
+    fetchChatUnreadCount()
+    if (isVisible()) {
+      startPolling()
+    }
+
+    const handleChatUnreadEvent = (e) => {
+      const eventUserId = e?.detail?.userId
+      if (eventUserId && eventUserId !== activeUserIdRef.current) return
+      const count = e?.detail?.unreadCount
+      if (typeof count === 'number') {
+        setChatUnreadState({ userId: activeUserIdRef.current, count })
+        lastUnreadFetchRef.current = Date.now()
+      }
+    }
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        startPolling()
+        if (isOnline() && Date.now() - lastUnreadFetchRef.current > 60000) {
+          fetchChatUnreadCount()
+        }
+      } else {
+        stopPolling()
+      }
+    }
+
+    window.addEventListener('avyamedu:chat-unread', handleChatUnreadEvent)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    return () => {
+      requestGenRef.current += 1
+      stopPolling()
+      window.removeEventListener('avyamedu:chat-unread', handleChatUnreadEvent)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [user?.id, fetchChatUnreadCount])
 
   useEffect(() => {
     if (isOpen) {
@@ -160,6 +228,7 @@ export default function BottomNav({ role = 'student' }) {
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
       // Swap active session details while preserving full metadata
+      clearApiCache()
       localStorage.setItem('access_token', match.access_token)
       localStorage.setItem('refresh_token', match.refresh_token)
       const nextUser = match.user_data && typeof match.user_data === 'object' && !Array.isArray(match.user_data)
@@ -237,6 +306,7 @@ export default function BottomNav({ role = 'student' }) {
       }
       localStorage.setItem('educore_saved_accounts', JSON.stringify(current))
 
+      clearApiCache()
       localStorage.removeItem('access_token')
       localStorage.removeItem('refresh_token')
       localStorage.removeItem('user')

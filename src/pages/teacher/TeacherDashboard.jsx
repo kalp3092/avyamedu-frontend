@@ -11,14 +11,9 @@ import ExplodedPieChart from '../../components/charts/ExplodedPieChart'
 import { getDateLocale, formatLocalizedTime } from '../../utils/dateFormat'
 
 export default function TeacherDashboard() {
-  const { user, switchAccount, addAccount, refreshUser } = useAuth() || {}
+  const { user, switchAccount, addAccount } = useAuth() || {}
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
-
-  useEffect(() => {
-    refreshUser?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const [homeworkCount, setHomeworkCount] = useState(0)
   const [pendingLeaveCount, setPendingLeaveCount] = useState(0)
   const [presentCount, setPresentCount] = useState(0)
@@ -90,10 +85,29 @@ export default function TeacherDashboard() {
   }, [performerClass, performerSubject])
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setActiveChart(prev => prev === 'performance' ? 'attendance' : 'performance')
-    }, 10000)
-    return () => clearTimeout(timer)
+    let timer = null
+    const startTimer = () => {
+      if (timer || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+      timer = setTimeout(() => {
+        setActiveChart(prev => prev === 'performance' ? 'attendance' : 'performance')
+      }, 10000)
+    }
+    const stopTimer = () => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+    }
+    startTimer()
+    const onVis = () => {
+      if (document.visibilityState === 'visible') startTimer()
+      else stopTimer()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      stopTimer()
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [activeChart])
 
   const [showSwitchModal, setShowSwitchModal] = useState(false)
@@ -194,14 +208,17 @@ export default function TeacherDashboard() {
   // "Present Today" follows the teacher's live timetable: while a
   // ScheduleEvent is currently in session, it shows that class+subject's
   // count; when nothing is scheduled right now, it cycles through the
-  // teacher's known class+subject pairs, swapping which one is displayed
-  // every 5 seconds. Same stat card throughout — only the bound values change.
+  // teacher's known class+subject pairs, swapping every 15 seconds while visible.
   const assignmentPairsRef = useRef([])
   const rotationIndexRef = useRef(0)
+  const activeNowCacheRef = useRef({ at: 0, target: null })
+  const summaryCacheRef = useRef(new Map())
 
   useEffect(() => {
     let cancelled = false
-    let intervalId
+    let intervalId = null
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
 
     async function loadAssignmentPairs() {
       try {
@@ -213,14 +230,22 @@ export default function TeacherDashboard() {
     }
 
     async function tick() {
+      if (cancelled || !isVisible() || !isOnline()) return
+      const now = Date.now()
+
       let target = null
-      try {
-        const activeRes = await api.get('/schedules/active-now')
-        if (activeRes.data) {
-          target = { classKey: activeRes.data.grade, subject: activeRes.data.subject }
+      if (now - activeNowCacheRef.current.at < 60_000) {
+        target = activeNowCacheRef.current.target
+      } else {
+        try {
+          const activeRes = await api.get('/schedules/active-now')
+          if (activeRes.data && activeRes.data.grade && activeRes.data.subject) {
+            target = { classKey: activeRes.data.grade, subject: activeRes.data.subject }
+          }
+        } catch {
+          // No active period right now — fall through to the rotation below.
         }
-      } catch (err) {
-        // No active period right now — fall through to the rotation below.
+        activeNowCacheRef.current = { at: now, target }
       }
 
       if (!target && assignmentPairsRef.current.length > 0) {
@@ -231,16 +256,30 @@ export default function TeacherDashboard() {
       }
 
       if (cancelled) return
+      const summaryKey = target ? `${target.classKey}|${target.subject}` : '__default__'
+      const cachedSummary = summaryCacheRef.current.get(summaryKey)
+      if (cachedSummary && now - cachedSummary.at < 60_000) {
+        setPresentCount(cachedSummary.present)
+        setAbsentCount(cachedSummary.absent)
+        setPresentCaption(target ? t('teacherDashboard.classSubjectLabel', { classKey: target.classKey, subject: target.subject }) : '')
+        return
+      }
+
       try {
         const params = {}
-        if (target) {
-          const [grade, section] = target.classKey.split('-')
+        if (target && target.classKey) {
+          const [grade, section] = String(target.classKey).split('-')
           params.grade = grade
           params.section = section || ''
           params.subject = target.subject
         }
         const summaryRes = await api.get('/attendance/today-summary', { params })
         if (cancelled) return
+        summaryCacheRef.current.set(summaryKey, {
+          at: Date.now(),
+          present: summaryRes.data.present,
+          absent: summaryRes.data.absent,
+        })
         setPresentCount(summaryRes.data.present)
         setAbsentCount(summaryRes.data.absent)
         setPresentCaption(target ? t('teacherDashboard.classSubjectLabel', { classKey: target.classKey, subject: target.subject }) : '')
@@ -249,18 +288,44 @@ export default function TeacherDashboard() {
       }
     }
 
+    const startRotation = () => {
+      if (intervalId || assignmentPairsRef.current.length <= 1) return
+      intervalId = setInterval(tick, 15000)
+    }
+
+    const stopRotation = () => {
+      if (intervalId) {
+        clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        tick()
+        startRotation()
+      } else {
+        stopRotation()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+
     async function start() {
       await loadAssignmentPairs()
       if (cancelled) return
       await tick()
       if (cancelled) return
-      intervalId = setInterval(tick, 5000)
+      if (isVisible()) {
+        startRotation()
+      }
     }
     start()
 
     return () => {
       cancelled = true
-      if (intervalId) clearInterval(intervalId)
+      stopRotation()
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [])
 
@@ -276,15 +341,34 @@ export default function TeacherDashboard() {
   const attendanceWarnings = teacherStats?.attendance_warnings || []
   const classSubjectPairs = teacherStats?.class_subject_performance || []
 
-  // Cycles through the teacher's real (class, subject) assignments every 10s,
+  // Cycles through the teacher's real (class, subject) assignments every 10s while visible,
   // driving both the attendance and performance donuts together.
   const [pairCycleIndex, setPairCycleIndex] = useState(0)
   useEffect(() => {
     if (classSubjectPairs.length <= 1) return
-    const timer = setInterval(() => {
-      setPairCycleIndex(prev => (prev + 1) % classSubjectPairs.length)
-    }, 10000)
-    return () => clearInterval(timer)
+    let timer = null
+    const startTimer = () => {
+      if (timer || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+      timer = setInterval(() => {
+        setPairCycleIndex(prev => (prev + 1) % classSubjectPairs.length)
+      }, 10000)
+    }
+    const stopTimer = () => {
+      if (timer) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    startTimer()
+    const onVis = () => {
+      if (document.visibilityState === 'visible') startTimer()
+      else stopTimer()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      stopTimer()
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [classSubjectPairs.length])
   const cyclePair = classSubjectPairs[pairCycleIndex % Math.max(1, classSubjectPairs.length)] || null
 

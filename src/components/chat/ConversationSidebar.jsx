@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { getDateLocale } from '../../utils/dateFormat'
@@ -95,25 +95,96 @@ export default function ConversationSidebar({ activeConversationId }) {
     setIsSavingTemplate(false)
   }
 
-  const fetchConversations = async () => {
+  const lastConvFetchRef = useRef(0)
+  const activeUserIdRef = useRef(user?.id)
+  const requestGenRef = useRef(0)
+
+  const emitChatUnread = useCallback((list, targetUserId) => {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+    const total = Array.isArray(list) ? list.reduce((sum, c) => sum + (c.unread_count || 0), 0) : 0
+    window.dispatchEvent(new CustomEvent('avyamedu:chat-unread', {
+      detail: { unreadCount: total, userId: targetUserId },
+    }))
+  }, [])
+
+  const fetchConversations = useCallback(async () => {
+    const reqUserId = user?.id
+    if (!reqUserId) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const reqGen = ++requestGenRef.current
+    lastConvFetchRef.current = Date.now()
     try {
       const { data } = await api.get('/chat/conversations')
-      setConversations(data)
+      if (activeUserIdRef.current !== reqUserId || requestGenRef.current !== reqGen) return
+      const list = Array.isArray(data) ? data : []
+      setConversations(list)
+      emitChatUnread(list, reqUserId)
     } catch (err) {
+      if (activeUserIdRef.current !== reqUserId || requestGenRef.current !== reqGen) return
       console.error('Failed to load conversations:', err)
     } finally {
-      setLoading(false)
+      if (activeUserIdRef.current === reqUserId && requestGenRef.current === reqGen) {
+        setLoading(false)
+      }
     }
-  }
+  }, [user?.id, emitChatUnread])
 
   useEffect(() => {
-    if (user) {
-      fetchConversations()
-      // Polling conversation list status every 10 seconds for real-time unread badges update
-      const interval = setInterval(fetchConversations, 10000)
-      return () => clearInterval(interval)
+    activeUserIdRef.current = user?.id
+    requestGenRef.current += 1
+    lastConvFetchRef.current = 0
+    setConversations([])
+
+    if (!user?.id) {
+      setLoading(false)
+      return
     }
-  }, [user])
+
+    setLoading(true)
+
+    let interval = null
+    const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+
+    const startPolling = () => {
+      if (interval) return
+      interval = setInterval(() => {
+        if (isVisible() && isOnline()) {
+          fetchConversations()
+        }
+      }, 60000)
+    }
+
+    const stopPolling = () => {
+      if (interval) {
+        clearInterval(interval)
+        interval = null
+      }
+    }
+
+    fetchConversations()
+    if (isVisible()) {
+      startPolling()
+    }
+
+    const handleVisibility = () => {
+      if (isVisible()) {
+        startPolling()
+        if (isOnline() && Date.now() - lastConvFetchRef.current > 30000) {
+          fetchConversations()
+        }
+      } else {
+        stopPolling()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      requestGenRef.current += 1
+      stopPolling()
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [user?.id, fetchConversations])
 
   const openNewChatModal = async () => {
     setIsModalOpen(true)

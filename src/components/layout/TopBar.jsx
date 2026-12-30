@@ -45,11 +45,11 @@ export default function TopBar({ onNotificationClick }) {
   }
 
   useEffect(() => {
-    if (user && role === 'student') {
+    if (user?.id && role === 'student') {
       fetchStudentStats()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, role])
+  }, [user?.id, role])
 
   const score = studentStats?.average_score ?? 85.0
   const tier = score >= 90 ? t('topbar.legendTier') : score >= 80 ? t('topbar.eliteTier') : t('topbar.aspirantTier')

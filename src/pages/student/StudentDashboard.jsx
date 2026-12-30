@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../context/AuthContext'
+import { useNotifications } from '../../context/NotificationContext'
 import api from '../../api/axios'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import Icon from '../../components/common/Icon'
@@ -17,16 +18,12 @@ import { formatLocalizedDate, getLocalDateYYYYMMDD } from '../../utils/dateForma
 import { resolveNotificationContent } from '../../utils/notificationL10n'
 
 export default function StudentDashboard() {
-  const { user, refreshUser } = useAuth() || {}
+  const { user } = useAuth() || {}
+  const { unreadCount = 0, unreadLoaded } = useNotifications() || {}
   const { t, i18n } = useTranslation()
   const lang = i18n?.language || user?.preferred_language || 'en'
   const isGu = lang === 'gu'
   const navigate = useNavigate()
-
-  useEffect(() => {
-    refreshUser?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   const [stats, setStats] = useState({
     attendance_percentage: 0,
@@ -100,16 +97,53 @@ export default function StudentDashboard() {
     fetchDashboardData()
   }, [user?.id, user?.student_id, user?.grade, user?.section])
 
-  // Attendance & complaint notification polling
+  // Attendance & complaint notification sync driven by NotificationContext unreadCount
   const [attendancePopup, setAttendancePopup] = useState(null)
   const seenNotifIds = useRef(new Set())
   const isFirstPoll = useRef(true)
+  const prevUnreadCountRef = useRef(null)
+  const popupTimerRef = useRef(null)
+
   useEffect(() => {
+    seenNotifIds.current = new Set()
+    isFirstPoll.current = true
+    prevUnreadCountRef.current = null
+    setAttendancePopup(null)
+    if (popupTimerRef.current) {
+      clearTimeout(popupTimerRef.current)
+      popupTimerRef.current = null
+    }
+    return () => {
+      if (popupTimerRef.current) {
+        clearTimeout(popupTimerRef.current)
+        popupTimerRef.current = null
+      }
+    }
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!user?.id) return
+    if (unreadLoaded === false) return
+
+    if (unreadCount <= 0) {
+      if (isFirstPoll.current) {
+        isFirstPoll.current = false
+      }
+      prevUnreadCountRef.current = unreadCount
+      return
+    }
+    if (prevUnreadCountRef.current !== null && unreadCount <= prevUnreadCountRef.current) {
+      prevUnreadCountRef.current = unreadCount
+      return
+    }
+    prevUnreadCountRef.current = unreadCount
+
     let cancelled = false
 
-    async function pollNotifications() {
+    async function syncNotifications() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
       try {
-        const res = await api.get('/notifications')
+        const res = await api.get('/notifications', { params: { limit: 5 } })
         const items = res.data || []
         if (cancelled) return
         if (isFirstPoll.current) {
@@ -136,20 +170,19 @@ export default function StudentDashboard() {
             message: resolved.message,
             status: newAttendance.data?.status,
           })
-          setTimeout(() => setAttendancePopup(null), 3000)
+          if (popupTimerRef.current) clearTimeout(popupTimerRef.current)
+          popupTimerRef.current = setTimeout(() => setAttendancePopup(null), 3000)
         }
       } catch (err) {
-        console.error('Failed to poll notifications for attendance popup:', err)
+        console.error('Failed to sync notifications for attendance popup:', err)
       }
     }
 
-    pollNotifications()
-    const intervalId = setInterval(pollNotifications, 15000)
+    syncNotifications()
     return () => {
       cancelled = true
-      clearInterval(intervalId)
     }
-  }, [lang, refreshAttendanceAndRemarks, user?.student_id])
+  }, [unreadCount, unreadLoaded, lang, refreshAttendanceAndRemarks, user?.student_id, user?.id])
 
   // Dynamic values
   const attendance = stats?.attendance_percentage ?? 0
